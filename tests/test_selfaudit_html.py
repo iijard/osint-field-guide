@@ -102,6 +102,33 @@ def test_html_flag_writes_a_third_file_atomically(tmp_path):
     assert any(".html" in l for l in lines)
 
 
+def test_a_rerun_without_html_removes_the_old_unredacted_page(tmp_path):
+    fake = type("T", (), {"log": [], "dns": lambda self, n, t: DnsAnswer("ok", ["owner@example.com"]) if t == "NS" else DnsAnswer("nodata")})()
+
+    def run(**kw):
+        a = dict(domain="example.com", run=True, dkim_selector=[], verify_token=None, out=str(tmp_path), no_redact=False, skip=["ct", "rdap", "shodan"], html=False)
+        a.update(kw)
+        return cli.cmd_org(argparse.Namespace(**a), input_fn=lambda p: "example.com", is_tty=True, transport=fake, out=lambda *_: None)
+
+    assert run(html=True, no_redact=True) == 0
+    assert list(tmp_path.glob("*.html"))
+    assert run() == 0
+    assert not list(tmp_path.glob("*.html"))
+    assert sorted(p.suffix for p in tmp_path.iterdir()) == [".json", ".md"]
+
+
+@pytest.mark.parametrize("status", ["partial", "skipped", "error"])
+def test_every_non_ok_status_triggers_the_warning(status):
+    assert "Not every source ran in full" in htmlreport.to_html(rep(sources=[SourceResult("ct", status, "why")]))
+
+
+def test_list_is_a_direct_sibling_of_the_filter_radios():
+    page = htmlreport.to_html(rep([F()]))
+    block = page.split('<div class="filter">')[1]
+    top_level = re.findall(r"<(input|label|div)\b", block.split('<div class="list">')[0])
+    assert top_level and set(top_level) <= {"input", "label"}  # nothing wraps the radios between them and the list
+
+
 def test_without_the_flag_no_html_is_written(tmp_path):
     fake = type("T", (), {"log": [], "dns": lambda self, n, t: DnsAnswer("nodata")})()
     args = argparse.Namespace(domain="example.com", run=True, dkim_selector=[], verify_token=None, out=str(tmp_path), no_redact=False, skip=["ct", "rdap", "shodan"])

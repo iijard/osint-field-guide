@@ -94,10 +94,13 @@ def write_report(rep, out_dir, html_page=False):
     md, js = out / (stem + ".md"), out / (stem + ".json")
     _write_atomic(md, to_markdown(rep))
     _write_atomic(js, json.dumps(rep, indent=2, sort_keys=True, ensure_ascii=False) + "\n")
+    page = out / (stem + ".html")
     if not html_page:
+        # An older page from a previous run (possibly unredacted) must not outlive this run's reports.
+        # unlink removes a link itself, never what it points to.
+        page.unlink(missing_ok=True)
         return md, js
     from .htmlreport import to_html
 
-    page = out / (stem + ".html")
     _write_atomic(page, to_html(rep))
     return md, js, page
