@@ -44,7 +44,7 @@ def good_table(d="example.com"):
 
 
 def org_args(domain="example.com", **kw):
-    ns = dict(domain=domain, run=True, dkim_selector=[], verify_token=None, out="OUT", no_redact=False)
+    ns = dict(domain=domain, run=True, dkim_selector=[], verify_token=None, out="OUT", no_redact=False, skip=["ct", "rdap", "shodan"])
     ns.update(kw)
     return argparse.Namespace(**ns)
 

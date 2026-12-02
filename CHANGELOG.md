@@ -11,6 +11,10 @@ routine review-date updates are not.
   must instead find a matching TXT record at `_osint-guide.<domain>`. Reports are Markdown plus JSON, redacted by
   default. All network access goes through one module with a host allow-list, timeouts and no retries. Adds the
   `dnspython` dependency. `pivot-map.json` and `tools.json` are unchanged.
+- `self-audit org` now also reads certificate transparency logs (crt.sh, with Cert Spotter as a fallback), domain
+  registration data over RDAP (expiry, transfer lock, public contact details), and, with your own `SHODAN_API_KEY`,
+  Shodan's names and open ports for the domain's main addresses. The plan lists every third party that will see the
+  domain name. `--skip SOURCE` leaves a source out. A source that fails or is skipped is reported as such, never as clean.
 
 ## 0.4.0, 2026-11-26
 
