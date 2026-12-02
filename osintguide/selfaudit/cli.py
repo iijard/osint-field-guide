@@ -12,13 +12,15 @@ from .net import Transport
 from .sources import ct as ct_source
 from .sources import dns as dns_source
 from .sources import github as github_source
+from .sources import githubcode as githubcode_source
 from .sources import gravatar as gravatar_source
 from .sources import hibp as hibp_source
+from .sources import hibp_domain as hibp_domain_source
 from .sources import rdap as rdap_source
 from .sources import shodan as shodan_source
 
 DEFAULT_OUT = "osint-self-audit"
-ALL_SOURCES = [dns_source, ct_source, rdap_source, shodan_source]
+ALL_SOURCES = [dns_source, ct_source, rdap_source, shodan_source, hibp_domain_source, githubcode_source]
 PERSON_SOURCES = [hibp_source, gravatar_source, github_source]
 
 
@@ -36,7 +38,8 @@ def add_parser(sub):
 
     o = mode.add_parser("org", help="organization mode: needs a domain you own or may assess")
     o.add_argument("domain")
-    _common(o, ALL_SOURCES, "Keys come from the environment: CERTSPOTTER_API_TOKEN, SHODAN_API_KEY")
+    _common(o, ALL_SOURCES, "Keys come from the environment: CERTSPOTTER_API_TOKEN, SHODAN_API_KEY, HIBP_API_KEY")
+    o.add_argument("--github-org", metavar="NAME", help="limit the GitHub code-search links to this GitHub organization (the tool makes no GitHub request)")
     o.add_argument("--dkim-selector", action="append", default=[], metavar="NAME", help="also check this DKIM selector (repeatable)")
     o.add_argument("--verify-token", metavar="TOKEN", help="unattended runs: token published in the TXT record _osint-guide.<domain> (or env OSINT_GUIDE_VERIFY_TOKEN)")
     o.add_argument("--no-redact", action="store_true", help="do not mask emails, tokens and IPs (interactive runs only)")
@@ -78,7 +81,15 @@ def cmd_org(args, sections=None, tools=None, input_fn=None, is_tty=None, transpo
         return 2
     skip = set(args.skip)
     sources = [s for s in ALL_SOURCES if s.ID not in skip]
+    try:
+        github_org = gates.normalize_username(args.github_org) if getattr(args, "github_org", None) else None
+    except gates.GateError:
+        err("not a valid GitHub organization name")
+        return 2
     options = {
+        "github_org": github_org,
+        "hibp_key": os.environ.get("HIBP_API_KEY") or None,
+        "include_accounts": bool(args.no_redact),  # staff addresses from the HIBP domain search appear only with --no-redact
         "dkim_selectors": [s.strip().lower() for s in args.dkim_selector if s.strip()],
         "now": datetime.datetime.now(datetime.timezone.utc),
         "certspotter_token": os.environ.get("CERTSPOTTER_API_TOKEN") or None,
