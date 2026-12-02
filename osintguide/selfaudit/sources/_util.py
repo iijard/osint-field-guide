@@ -28,12 +28,10 @@ def clean_names(raw_names, domain):
     hosts, wild = set(), set()
     for n in raw_names:
         n = (n or "").strip().lower().rstrip(".")
-        if not n or not _NAME.match(n.lstrip("*.")) or not in_scope(n.lstrip("*."), domain):
+        bare = n[2:] if n.startswith("*.") else n
+        if not bare or not _NAME.match(bare) or bare.startswith((".", "-")) or ".." in bare or "*" in bare or not in_scope(bare, domain):
             continue
-        if n.startswith("*."):
-            wild.add(n)
-        else:
-            hosts.add(n)
+        (wild if n.startswith("*.") else hosts).add(n)
     return sorted(hosts), sorted(wild)
 
 

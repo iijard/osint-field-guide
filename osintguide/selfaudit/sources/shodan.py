@@ -7,7 +7,7 @@ The key goes in the request URL (Shodan's design); it is never written to the lo
 """
 from __future__ import annotations
 
-import hashlib
+import ipaddress
 import time
 from urllib.parse import quote
 
@@ -29,6 +29,14 @@ def plan(domain, options):
     return ["HTTPS api.shodan.io /dns/domain/%s (uses 1 query credit)" % domain,
             "DNS A %s (to find the addresses to look up)" % domain,
             "HTTPS api.shodan.io /shodan/host/<address> (at most %d)" % MAX_IPS]
+
+
+def _is_ip(text):
+    try:
+        ipaddress.ip_address(text)
+        return True
+    except ValueError:
+        return False
 
 
 def _sev(port):
@@ -66,11 +74,16 @@ def run(domain, transport, options):
     elif st != 404:
         return SourceResult(ID, "error", "Shodan answered HTTP %s" % st)
 
-    a = transport.dns(domain, "A")
-    if a.status == "error":
-        problems.append("could not look up the domain's address (%s)" % (a.reason or "dns error"))
-    ips = sorted({r for r in a.records if r.replace(".", "").isdigit()})[:MAX_IPS]
-    for ip in ips:
+    addrs = []
+    for rdtype in ("A", "AAAA"):
+        a = transport.dns(domain, rdtype)
+        if a.status == "error":
+            problems.append("could not look up the domain's %s records (%s)" % (rdtype, a.reason or "dns error"))
+        addrs += sorted({r.strip() for r in a.records if _is_ip(r.strip())})
+    ips = addrs[:MAX_IPS]
+    if len(addrs) > MAX_IPS:
+        problems.append("the domain has %d addresses and only the first %d were looked up" % (len(addrs), MAX_IPS))
+    for n, ip in enumerate(ips, 1):
         pause(1.1)  # Shodan allows about one request a second
         st, host, err = get("/shodan/host/%s" % ip)
         if err:
@@ -81,10 +94,10 @@ def run(domain, transport, options):
         if st in _ERRORS:
             problems.append("host lookup: %s (HTTP %d)" % (_ERRORS[st], st))
             continue
-        if st != 200 or not isinstance(host, dict):
-            problems.append("host lookup answered HTTP %s" % st)
+        if st != 200 or not isinstance(host, dict) or not ("ip_str" in host or "ports" in host or "data" in host):
+            problems.append("host lookup gave no usable answer (HTTP %s)" % st)
             continue
-        tag = hashlib.sha1(ip.encode()).hexdigest()[:8]  # ids stay stable and do not carry the address
+        tag = "addr%d" % n  # a report-local number: ids never carry or encode the address
         svc = {}
         for d in host.get("data") or []:
             if isinstance(d, dict) and isinstance(d.get("port"), int):

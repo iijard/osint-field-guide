@@ -7,6 +7,7 @@ import sys
 
 from .. import __version__
 from . import engine, gates, report
+from .findings import SourceResult
 from .net import Transport
 from .sources import ct as ct_source
 from .sources import dns as dns_source
@@ -42,6 +43,7 @@ def cmd_org(args, sections=None, tools=None, input_fn=None, is_tty=None, transpo
         return 2
     skip = set(args.skip)
     sources = [s for s in ALL_SOURCES if s.ID not in skip]
+    left_out = [SourceResult(s.ID, "skipped", "left out with --skip") for s in ALL_SOURCES if s.ID in skip]
     options = {
         "dkim_selectors": [s.strip().lower() for s in args.dkim_selector if s.strip()],
         "now": datetime.datetime.now(datetime.timezone.utc),
@@ -73,7 +75,7 @@ def cmd_org(args, sections=None, tools=None, input_fn=None, is_tty=None, transpo
         err("--no-redact is only allowed on interactive runs")
         return 2
 
-    results = engine.run_audit(conf, transport, sources, options)
+    results = engine.run_audit(conf, transport, sources, options) + left_out
     when = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%MZ")
     rep = report.build_report("org", conf.target, conf.method, results, transport.log, __version__, when, redact=not args.no_redact)
     md, js = report.write_report(rep, args.out)

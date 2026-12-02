@@ -23,19 +23,19 @@ _ISSUER_CN = re.compile(r"(?:^|,\s*)(?:O|CN)=([^,]+)")
 
 
 def plan(domain, options):
-    lines = ["HTTPS crt.sh /?q=%%.%s&output=json" % domain]
+    lines = ["HTTPS crt.sh /?q=%%%s&output=json" % domain]
     lines.append("HTTPS api.certspotter.com /v1/issuances?domain=%s (only if crt.sh fails%s)" % (domain, "; using your CERTSPOTTER_API_TOKEN" if options.get("certspotter_token") else "; no token set, so the free evaluation tier"))
     return lines
 
 
 def _crtsh(domain, transport):
-    status, data = get_json(transport, "https://crt.sh/?q=%s&output=json" % quote("%." + domain, safe=""))
+    status, data = get_json(transport, "https://crt.sh/?q=%s&output=json" % quote("%" + domain, safe=""))
     if status != 200 or not isinstance(data, list):
         raise NetworkRefused("crt.sh answered HTTP %s" % status if status != 200 else "crt.sh sent an unreadable answer")
     names, issuers = [], set()
     for row in data:
-        if not isinstance(row, dict):
-            continue
+        if not isinstance(row, dict) or "name_value" not in row:
+            raise NetworkRefused("crt.sh sent rows in an unexpected shape")
         names += str(row.get("name_value") or "").split("\n")
         m = _ISSUER_CN.search(str(row.get("issuer_name") or ""))
         if m:
@@ -50,9 +50,9 @@ def _certspotter(domain, transport, token):
         raise NetworkRefused("Cert Spotter answered HTTP %s" % status if status != 200 else "Cert Spotter sent an unreadable answer")
     names, issuers = [], set()
     for row in data:
-        if not isinstance(row, dict):
-            continue
-        names += [str(n) for n in (row.get("dns_names") or [])]
+        if not isinstance(row, dict) or not isinstance(row.get("dns_names"), list):
+            raise NetworkRefused("Cert Spotter sent rows in an unexpected shape")
+        names += [str(n) for n in row["dns_names"]]
         iss = row.get("issuer")
         if isinstance(iss, dict):
             nm = iss.get("friendly_name") or iss.get("name")
@@ -83,9 +83,12 @@ def run(domain, transport, options):
     def F(fid, severity, title, evidence=None, fix=""):
         found.append(Finding(fid, ID, severity, title, evidence or {}, fix))
 
+    if not hosts and not wild and note:
+        # the fallback may not cover every past certificate, so an empty answer proves nothing
+        return SourceResult(ID, "partial", note + "; Cert Spotter showed no certificates, which does not rule out older ones", found)
     if hosts:
         F("ct.hosts.list", "info", "Host names seen in public certificates", {"count": len(hosts), "names": capped(hosts)})
-    else:
+    elif not wild:
         F("ct.hosts.none", "info", "No public certificates found for this domain")
     if wild:
         F("ct.wildcard", "info", "Wildcard certificates exist (they hide which host names are in use)", {"names": capped(wild)})
