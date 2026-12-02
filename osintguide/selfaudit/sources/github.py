@@ -14,6 +14,7 @@ from ..net import NetworkRefused
 from ._util import failed, get_json
 
 ID = "github"
+MODE = "person"
 HEADERS = {"Accept": "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28"}
 _PROFILE_FIELDS = ("name", "company", "location", "blog", "bio", "twitter_username")
 _STATUS = {403: "rate limited or refused", 429: "rate limited"}
@@ -38,7 +39,7 @@ def run(email, transport, options):
         except NetworkRefused as e:
             st, data = None, None
             problems.append("profile lookup failed (%s)" % failed(e))
-        if st == 404 and isinstance(data, dict):
+        if st == 404 and isinstance(data, dict) and "message" in data:  # GitHub's own JSON error, not a gateway page
             F("github.profile.not-found", "info", "No GitHub account has this username")
         elif st in _STATUS:
             problems.append("profile lookup: %s (HTTP %d)" % (_STATUS[st], st))
@@ -64,14 +65,15 @@ def run(email, transport, options):
     elif st is not None and (st != 200 or not isinstance(data, dict) or not isinstance(data.get("total_count"), int)):
         problems.append("commit search gave no usable answer (HTTP %s)" % st)
     elif st is not None:
-        if data.get("incomplete_results"):
-            problems.append("GitHub said the commit search was incomplete")
+        complete = data.get("incomplete_results") is False and isinstance(data.get("items"), list)
+        if not complete:
+            problems.append("the commit search was incomplete or not fully described, so it cannot show that nothing was found")
         n = data["total_count"]
         if n:
             repos = sorted({str((i.get("repository") or {}).get("full_name")) for i in data.get("items") or [] if isinstance(i, dict) and (i.get("repository") or {}).get("full_name")})
             F("github.commits.email", "medium", "Your email address is on public commits (at least %d)" % n, {"count": n, "repositories": repos},
               "Use your GitHub no-reply address for commits (Settings, Emails, keep my email private), and set it with `git config user.email`. Commits already made keep the old address.")
-        else:
+        elif complete:
             F("github.commits.none", "info", "No public commit on a default branch carries this address",
               {}, "Commits on other branches or in forks are not searched, so this is not proof there are none.")
 

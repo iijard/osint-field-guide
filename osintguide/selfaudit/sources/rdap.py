@@ -18,6 +18,7 @@ from ..net import NetworkRefused
 from ._util import failed, get_json
 
 ID = "rdap"
+MODE = "org"
 BOOTSTRAP = "https://data.iana.org/rdap/dns.json"
 _DATE = re.compile(r"^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.\d+)?(Z|[+-]\d{2}:?\d{2})?$", re.I)
 _EMAIL = re.compile(r"[^@\s]+@[^@\s]+\.[A-Za-z]{2,}")

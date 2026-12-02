@@ -6,13 +6,15 @@ The address goes in the request path (percent-encoded); the key goes in a header
 """
 from __future__ import annotations
 
+import json
 from urllib.parse import quote
 
 from ..findings import Finding, SourceResult
 from ..net import NetworkRefused
-from ._util import failed, get_json
+from ._util import failed
 
 ID = "hibp"
+MODE = "person"
 ATTRIBUTION = "Breach data from Have I Been Pwned (https://haveibeenpwned.com), licensed CC BY 4.0."
 # What was exposed decides how serious a breach is.
 _HIGH = {"passwords", "password hints", "credit cards", "bank account numbers", "auth tokens", "security questions and answers",
@@ -40,9 +42,16 @@ def run(email, transport, options):
         return SourceResult(ID, "skipped", "HIBP_API_KEY is not set (breach lookups need a paid key)")
     url = "https://haveibeenpwned.com/api/v3/breachedaccount/%s?truncateResponse=false" % quote(email, safe="")
     try:
-        st, data = get_json(transport, url, {"hibp-api-key": key, "Accept": "application/json"})
+        ans = transport.http_get(url, {"hibp-api-key": key, "Accept": "application/json"})
     except NetworkRefused as e:
         return SourceResult(ID, "error", "HIBP lookup failed (%s)" % failed(e))
+    st, body = ans.status, ans.body.strip()
+    try:
+        data = json.loads(body.decode("utf-8")) if body else None
+    except (ValueError, UnicodeDecodeError):
+        data = None
+    if st == 404 and body and data is None:  # a web page or other non-JSON answer is not HIBP saying "no breaches"
+        return SourceResult(ID, "error", "HIBP gave an answer that was not from its API (HTTP 404)")
     msgs = {400: "the address was refused as malformed", 401: "the key was rejected", 403: "the key or request was refused",
             429: "rate limited, try again in a minute"}
     if st in msgs:

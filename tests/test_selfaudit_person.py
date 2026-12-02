@@ -98,6 +98,7 @@ def test_the_username_comes_from_the_gate_not_from_the_caller():
 
     class Src:
         ID = "probe"
+        MODE = "person"
 
         @staticmethod
         def run(target, transport, options):
@@ -308,7 +309,7 @@ def test_the_address_in_the_request_log_is_masked_like_any_other(tmp_path, monke
     t = net.Transport()
     with pytest.raises(AssertionError):  # the socket guard stops the real request after the log line is written
         t.http_get("https://haveibeenpwned.com/api/v3/breachedaccount/jane.doe%40example.com?truncateResponse=false")
-    assert t.log == ["https GET haveibeenpwned.com/api/v3/breachedaccount/jane.doe@example.com"]
+    assert t.log == ["https GET haveibeenpwned.com/api/v3/breachedaccount/j***@example.com"]
     rep = report.build_report("person", EMAIL, "attest+retype", [SourceResult("hibp", "ok")], t.log, "0.4.0", "2026-12-02T10:00Z")
     assert "jane.doe@example.com" not in json.dumps(rep) and "j***@example.com" in json.dumps(rep)
 
@@ -337,3 +338,109 @@ def test_html_page_credits_the_data_source():
     rep = report.build_report("person", EMAIL, "attest+retype", [SourceResult("hibp", "ok", attribution=hibp.ATTRIBUTION)], [], "0.4.0", "2026-12-02T10:00Z")
     page = htmlreport.to_html(rep)
     assert "Data sources" in page and "Have I Been Pwned" in page and "(person)" in page
+
+
+# ---- review fixes -----------------------------------------------------------
+
+@pytest.mark.parametrize("bad", ["a\n@example.com", "a@example.com\n.evil.com", "a@exam\nple.com", "a\t@example.com", "a\x00@example.com", "a@example.com\r\nbcc:x@y.com"])
+def test_embedded_newlines_and_controls_are_refused_in_emails(bad):
+    with pytest.raises(gates.GateError):
+        gates.normalize_email(bad)
+
+
+@pytest.mark.parametrize("bad", ["example.com\n.evil.com", "ex\nample.com", "example.com\r\nx.org", "exa\tmple.com"])
+def test_embedded_newlines_are_refused_in_domains_too(bad):
+    with pytest.raises(gates.GateError):
+        gates.normalize_domain(bad)
+
+
+@pytest.mark.parametrize("bad", ["jane\ndoe", "janeKoe", "jäne"])
+def test_usernames_are_ascii_only_and_single_line(bad):
+    with pytest.raises(gates.GateError):
+        gates.normalize_username(bad)
+
+
+def test_end_of_input_at_a_prompt_is_a_clean_cancellation():
+    def eof(prompt):
+        raise EOFError
+
+    with pytest.raises(gates.GateError, match="cancelled"):
+        gates.confirm_person_interactive(EMAIL, None, eof, True, lambda *_: None)
+    with pytest.raises(gates.GateError, match="cancelled"):
+        gates.confirm_org_interactive("example.com", eof, True, lambda *_: None)
+
+
+def test_person_mode_needs_a_terminal_on_output_as_well(tmp_path, monkeypatch):
+    import sys
+    monkeypatch.setattr(sys.stdin, "isatty", lambda: True, raising=False)
+    monkeypatch.setattr(sys.stdout, "isatty", lambda: False, raising=False)
+    fake = Fake()
+    rc = cli.cmd_person(person_args(tmp_path), input_fn=answers("yes", EMAIL), transport=fake, out=lambda *_: None)
+    assert rc == 2 and fake.log == []
+
+
+def test_a_source_only_runs_in_its_own_mode():
+    org = gates.confirm_org_interactive("example.com", lambda p: "example.com", True, lambda *_: None)
+    person = gates.confirm_person_interactive(EMAIL, "janedoe", answers("yes", EMAIL), True, lambda *_: None)
+    fake = Fake()
+    with pytest.raises(gates.GateError, match="cannot run in org mode"):
+        engine.run_audit(org, fake, [github, hibp, gravatar], {"username": "victim", "hibp_key": KEY})
+    with pytest.raises(gates.GateError, match="cannot run in person mode"):
+        from osintguide.selfaudit.sources import dns as dns_source
+        engine.run_audit(person, fake, [dns_source], {})
+    assert fake.log == []
+
+
+def test_a_caller_cannot_supply_the_username():
+    seen = []
+
+    class Src:
+        ID, MODE = "probe", "org"
+
+        @staticmethod
+        def run(target, transport, options):
+            seen.append(options.get("username"))
+            return SourceResult("probe", "ok")
+
+    org = gates.confirm_org_interactive("example.com", lambda p: "example.com", True, lambda *_: None)
+    engine.run_audit(org, Fake(), [Src], {"username": "victim"})
+    assert seen == [None]
+
+
+def test_incomplete_or_undescribed_commit_search_never_says_none_found():
+    for body in ({"total_count": 0, "incomplete_results": True, "items": []}, {"total_count": 0}, {"total_count": 0, "incomplete_results": False}):
+        res = github.run(EMAIL, gh(search=body), OPTS)
+        assert res.status == "partial" and "github.commits.none" not in ids(res), body
+
+
+def test_incomplete_search_with_hits_still_reports_them_as_partial():
+    res = github.run(EMAIL, gh(search={"total_count": 2, "incomplete_results": True, "items": [{"repository": {"full_name": "a/b"}}]}), OPTS)
+    assert res.status == "partial" and "github.commits.email" in ids(res)
+
+
+def test_a_404_must_look_like_the_services_own_error():
+    res = github.run(EMAIL, gh((404, {"unrelated": 1})), OPTS)
+    assert "github.profile.not-found" not in ids(res) and res.status == "partial"
+    assert "github.profile.not-found" in ids(github.run(EMAIL, gh((404, {"message": "Not Found"})), OPTS))
+    assert gravatar.run(EMAIL, Fake({GV: (404, {})}), {}).status == "error"
+    assert gravatar.run(EMAIL, Fake({GV: (404, {"message": "No profile found"})}), {}).status == "ok"
+
+
+def test_hibp_404_with_a_web_page_is_not_a_clean_result():
+    class Page(Fake):
+        def http_get(self, url, headers=None):
+            from osintguide.selfaudit.net import HttpAnswer
+            return HttpAnswer(404, b"<html>Bad gateway</html>", {})
+
+    assert hibp.run(EMAIL, Page(), OPTS).status == "error"
+    assert ids(hibp.run(EMAIL, Fake({HIBP_URL: 404}), OPTS)) == {"hibp.none"}  # empty body, as HIBP sends
+    assert ids(hibp.run(EMAIL, Fake({HIBP_URL: (404, {"statusCode": 404})}), OPTS)) == {"hibp.none"}
+
+
+def test_html_links_only_to_the_hibp_credit():
+    rep = report.build_report("person", EMAIL, "attest+retype", [SourceResult("hibp", "ok", attribution=hibp.ATTRIBUTION)], [], "0.4.0", "2026-12-02T10:00Z")
+    page = htmlreport.to_html(rep)
+    assert page.count("<a ") == 1 and '<a href="https://haveibeenpwned.com" rel="noopener noreferrer">' in page
+    evil = report.build_report("person", EMAIL, "attest+retype", [SourceResult("hibp", "ok", attribution='<a href="https://evil">x</a> https://haveibeenpwned.com')], [], "0.4.0", "x")
+    p = htmlreport.to_html(evil)
+    assert "https://evil" not in p.replace("&lt;a href=&quot;https://evil&quot;", "") and p.count("<a ") == 1

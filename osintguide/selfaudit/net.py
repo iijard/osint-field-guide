@@ -17,6 +17,7 @@ from typing import List, Optional
 from urllib.parse import unquote, urlparse
 
 from .. import __version__
+from .redact import _EMAIL, _mask_email
 
 # Hosts the audit may call over HTTPS. Each source adds its own host here when it is added.
 # crt.sh and api.certspotter.com: certificate transparency search. data.iana.org: the RDAP bootstrap file.
@@ -107,8 +108,8 @@ class Transport:
             raise NetworkRefused("bad port in URL")
         if u.username or u.password or port not in (None, 443):
             raise NetworkRefused("URLs with credentials or a non-standard port are refused")
-        # Decode the path so an address in it ("%40") is written as an address and masked like any other in reports.
-        self.log.append("https GET %s%s" % (u.hostname, unquote(u.path)))
+        # An address in the path ("%40") is decoded and masked here, so the log never holds a full address.
+        self.log.append("https GET %s%s" % (u.hostname, "/".join(_EMAIL.sub(_mask_email, seg) for seg in unquote(u.path).split("/"))))
         req = urllib.request.Request(url, headers=dict({"User-Agent": USER_AGENT}, **(headers or {})))
         opener = urllib.request.build_opener(_NoRedirect)
         try:

@@ -170,6 +170,7 @@ def test_engine_target_comes_only_from_confirmation():
 def test_a_failing_source_is_an_error_not_a_clean_result():
     class Boom:
         ID = "boom"
+        MODE = "org"
 
         def run(self, *a):
             raise RuntimeError("x")

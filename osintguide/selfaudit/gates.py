@@ -68,12 +68,20 @@ class Confirmation:
     details = property(lambda self: dict(self._details))  # a copy: the stored values cannot be changed through it
 
 
-_LABEL = re.compile(r"^(?!-)[a-z0-9-]{1,63}(?<!-)$")
+_LABEL = re.compile(r"(?!-)[a-z0-9-]{1,63}(?<!-)")
+
+
+def _clean(text):
+    """Reject anything with whitespace or control characters inside (a trailing newline would slip past `$`)."""
+    t = (text or "").strip()
+    if any(c.isspace() or ord(c) < 32 or ord(c) == 127 for c in t):
+        raise GateError("not valid: it contains spaces or control characters")
+    return t
 
 
 def normalize_domain(text: str) -> str:
     """Return a clean lowercase ASCII domain or raise GateError. Rejects URLs, IPs, wildcards, single labels."""
-    d = (text or "").strip().lower().rstrip(".")
+    d = _clean(text).lower().rstrip(".")
     if not d or "/" in d or ":" in d or "@" in d or " " in d or "*" in d:
         raise GateError("give a bare domain name such as example.com")
     try:
@@ -81,7 +89,7 @@ def normalize_domain(text: str) -> str:
     except UnicodeError:
         raise GateError("not a valid domain name")
     labels = d.split(".")
-    if len(labels) < 2 or len(d) > 253 or not all(_LABEL.match(x) for x in labels):
+    if len(labels) < 2 or len(d) > 253 or not all(_LABEL.fullmatch(x) for x in labels):
         raise GateError("not a valid domain name")
     if labels[-1].isdigit():
         raise GateError("IP addresses are not accepted; give a domain name")
@@ -93,7 +101,10 @@ def confirm_org_interactive(domain, input_fn, is_tty, out_fn=print):
     if not is_tty:
         raise GateError("not an interactive terminal: use a DNS TXT verification for unattended runs")
     out_fn(NOTICE.format(domain=domain))
-    typed = input_fn("Retype the domain to confirm: ")
+    try:
+        typed = input_fn("Retype the domain to confirm: ")
+    except EOFError:
+        raise GateError("cancelled; nothing was run")
     try:
         same = normalize_domain(typed) == domain
     except GateError:
@@ -115,17 +126,17 @@ def confirm_org_dns(domain, token, transport):
     return Confirmation("org", domain, "dns-txt", _key=_MINT)
 
 
-_LOCAL = re.compile(r"^[a-z0-9.!#$%&'*+/=?^_`{|}~-]{1,64}$")
-_USER = re.compile(r"^[a-z0-9](?:[a-z0-9-]{0,38})$", re.I)
+_LOCAL = re.compile(r"[a-z0-9.!#$%&'*+/=?^_`{|}~-]{1,64}")
+_USER = re.compile(r"[a-z0-9](?:[a-z0-9-]{0,38})", re.I | re.ASCII)
 
 
 def normalize_email(text: str) -> str:
     """One plain email address. Rejects lists, display names, quotes and anything with spaces."""
-    e = (text or "").strip().lower()
+    e = _clean(text).lower()
     if not e or any(c in e for c in " ,;<>()[]\\\"") or e.count("@") != 1:
         raise GateError("give exactly one email address, such as you@example.com")
     local, dom = e.split("@")
-    if not _LOCAL.match(local) or local.startswith(".") or local.endswith(".") or ".." in local:
+    if not _LOCAL.fullmatch(local) or local.startswith(".") or local.endswith(".") or ".." in local:
         raise GateError("not a valid email address")
     try:
         dom = normalize_domain(dom)
@@ -136,8 +147,8 @@ def normalize_email(text: str) -> str:
 
 def normalize_username(text: str) -> str:
     """A GitHub username: letters, digits and single hyphens, up to 39 characters."""
-    u = (text or "").strip()
-    if not _USER.match(u) or "--" in u or u.endswith("-"):
+    u = _clean(text)
+    if not _USER.fullmatch(u) or "--" in u or u.endswith("-"):
         raise GateError("not a valid GitHub username")
     return u
 
@@ -149,12 +160,15 @@ def confirm_person_interactive(email, username, input_fn, is_tty, out_fn=print):
     if not is_tty:
         raise GateError("not an interactive terminal: person mode cannot run unattended")
     out_fn(NOTICE_PERSON.format(email=email, username=username or "(none)"))
-    if (input_fn('Type "yes" if these details are your own: ') or "").strip().lower() != "yes":
-        raise GateError("not confirmed; nothing was run")
     try:
-        same = normalize_email(input_fn("Retype your email address to confirm: ")) == email
-    except GateError:
-        same = False
+        if (input_fn('Type "yes" if these details are your own: ') or "").strip().lower() != "yes":
+            raise GateError("not confirmed; nothing was run")
+        try:
+            same = normalize_email(input_fn("Retype your email address to confirm: ")) == email
+        except GateError:
+            same = False
+    except EOFError:
+        raise GateError("cancelled; nothing was run")
     if not same:
         raise GateError("the address you typed does not match; nothing was run")
     return Confirmation("person", email, "attest+retype", {"username": username}, _key=_MINT)

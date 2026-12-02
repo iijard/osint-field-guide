@@ -136,7 +136,8 @@ def cmd_person(args, sections=None, tools=None, input_fn=None, is_tty=None, tran
 
     transport = transport or Transport()
     try:
-        conf = gates.confirm_person_interactive(email, username, input_fn or input, sys.stdin.isatty() if is_tty is None else is_tty, out)
+        tty = (sys.stdin.isatty() and sys.stdout.isatty()) if is_tty is None else is_tty  # the notice shows the address: no redirected output
+        conf = gates.confirm_person_interactive(email, username, input_fn or input, tty, out)
     except gates.GateError as e:
         err(e)
         return 2

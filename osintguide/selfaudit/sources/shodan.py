@@ -16,6 +16,7 @@ from ..net import NetworkRefused
 from ._util import capped, clean_names, failed, get_json
 
 ID = "shodan"
+MODE = "org"
 MAX_IPS = 5
 _HIGH = {23, 445, 139, 3389, 5900, 1433, 3306, 5432, 6379, 9200, 27017, 11211, 2375, 5984, 1521, 2049, 5601}
 _MEDIUM = {21, 22, 111, 161}

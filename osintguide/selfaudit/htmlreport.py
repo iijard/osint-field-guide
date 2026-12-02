@@ -41,6 +41,16 @@ def _e(value) -> str:
     return html.escape(str(value), quote=True)
 
 
+_HIBP = "https://haveibeenpwned.com"
+
+
+def _credit(text) -> str:
+    """Escape the credit line. Have I Been Pwned's licence asks for a visible link back, so its fixed address becomes
+    the page's only link; no other text can become one."""
+    esc = _e(text)
+    return esc.replace(_e(_HIBP), '<a href="%s" rel="noopener noreferrer">%s</a>' % (_HIBP, _e(_HIBP)), 1)
+
+
 def _ev(value) -> str:
     if isinstance(value, str):
         s = value
@@ -117,7 +127,7 @@ def to_html(rep) -> str:
     out.append("</ul>")
     if rep.get("attributions"):
         out.append("<h2>Data sources</h2><ul>")
-        out += ["<li>%s</li>" % _e(a) for a in rep["attributions"]]
+        out += ["<li>%s</li>" % _credit(a) for a in rep["attributions"]]
         out.append("</ul>")
     out.append("</main></body></html>")
     return "\n".join(out) + "\n"

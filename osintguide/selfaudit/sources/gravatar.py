@@ -12,6 +12,7 @@ from ..net import NetworkRefused
 from ._util import failed, get_json
 
 ID = "gravatar"
+MODE = "person"
 _FIELDS = ("display_name", "location", "description", "job_title", "company", "pronouns", "pronunciation")
 
 
@@ -31,7 +32,7 @@ def run(email, transport, options):
     if st == 429:
         return SourceResult(ID, "error", "Gravatar: rate limited (HTTP 429)")
     # a 404 only means "no profile" when Gravatar says so in JSON; a gateway page proves nothing
-    if st == 404 and isinstance(data, dict):
+    if st == 404 and isinstance(data, dict) and any(data.get(k) for k in ("error", "code", "message")):
         return SourceResult(ID, "ok", findings=[Finding("gravatar.none", ID, "info", "No public Gravatar profile is tied to this address")])
     if st != 200 or not isinstance(data, dict) or "hash" not in data:
         return SourceResult(ID, "error", "Gravatar gave no usable answer (HTTP %s)" % st)
