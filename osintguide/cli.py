@@ -1,13 +1,16 @@
 """osint-guide: look up tools, install lines and cautions from the guide, offline.
 
-The command only reads the guide data and prints. It never runs an install line and
-never makes a network request. Read a line, then decide whether to run it.
+The guide commands only read the guide data and print. They never run an install line and
+never make a network request. Read a line, then decide whether to run it.
+The one exception is `self-audit`, which queries public sources about your own domain and
+only after you pass `--run` and a permission gate.
 
     osint-guide sections
     osint-guide list [--section 05] [--tier start] [--search email]
     osint-guide search "reverse image"
     osint-guide show maigret
     osint-guide install maigret --os linux
+    osint-guide self-audit org example.com            (prints a plan; add --run to go ahead)
 """
 import argparse
 import json
@@ -270,6 +273,10 @@ def build_parser():
     s.add_argument("--tier", choices=TIERS)
     s.add_argument("--json", action="store_true")
     s.set_defaults(fn=cmd_search)
+
+    from .selfaudit import cli as selfaudit_cli
+
+    selfaudit_cli.add_parser(sub)
 
     for name, fn, help_ in (("show", cmd_show, "show one entry in full"), ("install", cmd_install, "print only the install lines for one entry")):
         s = sub.add_parser(name, help=help_)
