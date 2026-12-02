@@ -114,5 +114,10 @@ def to_html(rep) -> str:
 
     out.append("<h2>What was contacted</h2><ul>")
     out += ["<li><code>%s</code></li>" % _e(c) for c in rep["contacted"]]
-    out.append("</ul></main></body></html>")
+    out.append("</ul>")
+    if rep.get("attributions"):
+        out.append("<h2>Data sources</h2><ul>")
+        out += ["<li>%s</li>" % _e(a) for a in rep["attributions"]]
+        out.append("</ul>")
+    out.append("</main></body></html>")
     return "\n".join(out) + "\n"

@@ -25,5 +25,5 @@ def no_real_network(monkeypatch):
 @pytest.fixture(autouse=True)
 def clean_env(monkeypatch):
     """A verify token in the developer's environment must not change which gate a test takes."""
-    for name in ("OSINT_GUIDE_VERIFY_TOKEN", "SHODAN_API_KEY", "CERTSPOTTER_API_TOKEN"):
+    for name in ("OSINT_GUIDE_VERIFY_TOKEN", "SHODAN_API_KEY", "CERTSPOTTER_API_TOKEN", "HIBP_API_KEY"):
         monkeypatch.delenv(name, raising=False)

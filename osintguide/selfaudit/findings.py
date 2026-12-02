@@ -22,6 +22,7 @@ class Finding:
 @dataclass
 class SourceResult:
     id: str
-    status: str  # ok | skipped | error
+    status: str  # ok | partial | skipped | error
     reason: str = ""
     findings: list = field(default_factory=list)
+    attribution: str = ""  # credit a data source requires wherever its data is shown

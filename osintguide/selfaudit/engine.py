@@ -9,6 +9,7 @@ def run_audit(confirmation, transport, sources, options):
     if not isinstance(confirmation, Confirmation):
         raise GateError("a passed gate is required")
     target = confirmation.target
+    options = dict(options, **confirmation.details)  # the username in person mode comes from the gate, like the target
     results = []
     for s in sources:
         try:

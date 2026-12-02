@@ -5,6 +5,10 @@ Organization mode needs one of:
   * unattended (for example a scheduled run): the domain publishes a TXT record at
     _osint-guide.<domain> holding `osint-guide-verify=<token>`. The record is the owner's consent.
 There is no flag or environment variable that skips both.
+
+Person mode has one interactive gate only. Nothing can prove that an email address is yours, so you attest that
+it is, and retype it. Each run checks one email address and at most one username, and never a name, phone number
+or street address.
 """
 from __future__ import annotations
 
@@ -24,6 +28,20 @@ Checking a domain you have no right to assess may break the law or a contract.
 """
 
 
+NOTICE_PERSON = """PERMISSION NOTICE
+You are about to look up what public sources show about YOUR OWN details:
+  email address: {email}
+  username:      {username}
+Do this only for details that belong to you. This tool does not check other people, and it has no way to search
+by name, phone number or street address.
+What the third parties see:
+  haveibeenpwned.com (only if HIBP_API_KEY is set)  your email address
+  api.gravatar.com                                  a one-way hash of your email address
+  api.github.com                                    your email address and your GitHub username
+Looking up someone else's details may break the law, a contract or their trust.
+"""
+
+
 class GateError(Exception):
     pass
 
@@ -31,14 +49,15 @@ class GateError(Exception):
 class Confirmation:
     """Proof that a gate was passed. Only this module can make one."""
 
-    __slots__ = ("_mode", "_target", "_method")
+    __slots__ = ("_mode", "_target", "_method", "_details")
 
-    def __init__(self, mode, target, method, _key=None):
+    def __init__(self, mode, target, method, details=None, _key=None):
         if _key is not _MINT:
             raise GateError("a Confirmation can only be created by passing a gate")
         object.__setattr__(self, "_mode", mode)
         object.__setattr__(self, "_target", target)
         object.__setattr__(self, "_method", method)
+        object.__setattr__(self, "_details", tuple(sorted((details or {}).items())))
 
     def __setattr__(self, name, value):
         raise GateError("a Confirmation cannot be changed")
@@ -46,6 +65,7 @@ class Confirmation:
     mode = property(lambda self: self._mode)
     target = property(lambda self: self._target)
     method = property(lambda self: self._method)
+    details = property(lambda self: dict(self._details))  # a copy: the stored values cannot be changed through it
 
 
 _LABEL = re.compile(r"^(?!-)[a-z0-9-]{1,63}(?<!-)$")
@@ -93,3 +113,48 @@ def confirm_org_dns(domain, token, transport):
     if ans.status != "ok" or not any(r.strip('"') == want for r in ans.records):
         raise GateError("no matching TXT record at %s.%s; nothing was run" % (TXT_LABEL, domain))
     return Confirmation("org", domain, "dns-txt", _key=_MINT)
+
+
+_LOCAL = re.compile(r"^[a-z0-9.!#$%&'*+/=?^_`{|}~-]{1,64}$")
+_USER = re.compile(r"^[a-z0-9](?:[a-z0-9-]{0,38})$", re.I)
+
+
+def normalize_email(text: str) -> str:
+    """One plain email address. Rejects lists, display names, quotes and anything with spaces."""
+    e = (text or "").strip().lower()
+    if not e or any(c in e for c in " ,;<>()[]\\\"") or e.count("@") != 1:
+        raise GateError("give exactly one email address, such as you@example.com")
+    local, dom = e.split("@")
+    if not _LOCAL.match(local) or local.startswith(".") or local.endswith(".") or ".." in local:
+        raise GateError("not a valid email address")
+    try:
+        dom = normalize_domain(dom)
+    except GateError:
+        raise GateError("not a valid email address")
+    return "%s@%s" % (local, dom)
+
+
+def normalize_username(text: str) -> str:
+    """A GitHub username: letters, digits and single hyphens, up to 39 characters."""
+    u = (text or "").strip()
+    if not _USER.match(u) or "--" in u or u.endswith("-"):
+        raise GateError("not a valid GitHub username")
+    return u
+
+
+def confirm_person_interactive(email, username, input_fn, is_tty, out_fn=print):
+    """Attest that the details are your own, then retype the email address."""
+    email = normalize_email(email)
+    username = normalize_username(username) if username else None
+    if not is_tty:
+        raise GateError("not an interactive terminal: person mode cannot run unattended")
+    out_fn(NOTICE_PERSON.format(email=email, username=username or "(none)"))
+    if (input_fn('Type "yes" if these details are your own: ') or "").strip().lower() != "yes":
+        raise GateError("not confirmed; nothing was run")
+    try:
+        same = normalize_email(input_fn("Retype your email address to confirm: ")) == email
+    except GateError:
+        same = False
+    if not same:
+        raise GateError("the address you typed does not match; nothing was run")
+    return Confirmation("person", email, "attest+retype", {"username": username}, _key=_MINT)
