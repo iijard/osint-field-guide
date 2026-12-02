@@ -31,10 +31,21 @@ class GateError(Exception):
 class Confirmation:
     """Proof that a gate was passed. Only this module can make one."""
 
+    __slots__ = ("_mode", "_target", "_method")
+
     def __init__(self, mode, target, method, _key=None):
         if _key is not _MINT:
             raise GateError("a Confirmation can only be created by passing a gate")
-        self.mode, self.target, self.method = mode, target, method
+        object.__setattr__(self, "_mode", mode)
+        object.__setattr__(self, "_target", target)
+        object.__setattr__(self, "_method", method)
+
+    def __setattr__(self, name, value):
+        raise GateError("a Confirmation cannot be changed")
+
+    mode = property(lambda self: self._mode)
+    target = property(lambda self: self._target)
+    method = property(lambda self: self._method)
 
 
 _LABEL = re.compile(r"^(?!-)[a-z0-9-]{1,63}(?<!-)$")

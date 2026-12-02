@@ -20,3 +20,9 @@ def no_real_network(monkeypatch):
     monkeypatch.setattr(socket.socket, "connect_ex", refuse)
     monkeypatch.setattr(socket.socket, "sendto", refuse)
     monkeypatch.setattr(socket, "getaddrinfo", refuse)
+
+
+@pytest.fixture(autouse=True)
+def clean_env(monkeypatch):
+    """A verify token in the developer's environment must not change which gate a test takes."""
+    monkeypatch.delenv("OSINT_GUIDE_VERIFY_TOKEN", raising=False)

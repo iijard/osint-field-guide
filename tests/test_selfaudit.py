@@ -272,3 +272,106 @@ def test_written_files(tmp_path):
     js = json.loads((tmp_path / "self-audit-org-example.com.json").read_text(encoding="utf-8"))
     assert js["schema_version"] == 1 and js["confirmed_by"] == "retype" and js["redacted"] is True
     assert (tmp_path / "self-audit-org-example.com.md").read_text(encoding="utf-8").startswith("# Exposure check: example.com")
+
+
+# ---- fixes from the slice 1 review -------------------------------------------
+
+def test_confirmation_cannot_be_changed_after_the_gate():
+    conf = gates.confirm_org_interactive("example.com", lambda _: "example.com", True, out_fn=lambda *_: None)
+    for name in ("target", "mode", "method"):
+        with pytest.raises(gates.GateError):
+            setattr(conf, name, "evil.example")
+    assert conf.target == "example.com"
+
+
+def test_evidence_from_dns_is_shown_as_inert_code():
+    from osintguide.selfaudit.findings import Finding, SourceResult
+
+    f = Finding("x", "dns", "info", "t", {"record": "![p](https://evil.example/p.png) `tick`"})
+    md = report.to_markdown(report.build_report("org", "example.com", "retype", [SourceResult("dns", "ok", findings=[f])], [], "0", "T", redact=False))
+    line = [l for l in md.splitlines() if "record:" in l][0]
+    assert line.strip().startswith("- record: `![p](") and line.rstrip().endswith("`")
+    assert line.count("`") == 2  # the original backtick was neutralized
+
+
+def test_report_write_replaces_a_link_instead_of_following_it(tmp_path):
+    import os
+
+    victim = tmp_path / "victim.txt"
+    victim.write_text("keep me")
+    out = tmp_path / "out"
+    out.mkdir()
+    rep = report.build_report("org", "example.com", "retype", [], [], "0", "T")
+    link = out / (report.report_stem(rep) + ".md")
+    try:
+        os.symlink(str(victim), str(link))
+    except (OSError, NotImplementedError):
+        pytest.skip("cannot create symlinks here")
+    report.write_report(rep, out)
+    assert victim.read_text() == "keep me"
+    assert not link.is_symlink() and link.read_text(encoding="utf-8").startswith("# Exposure check")
+
+
+def test_very_long_domain_still_gets_a_valid_file_name(tmp_path):
+    d = ".".join(["a" * 63] * 3) + ".com"
+    rep = report.build_report("org", d, "retype", [], [], "0", "T")
+    assert len(report.report_stem(rep)) + len(".json") < 200
+    md, js = report.write_report(rep, tmp_path)
+    assert md.exists() and js.exists()
+
+
+def test_redaction_gaps_from_review():
+    out = redact.redact_text("ip6 2001:db8::42 and fe80::1 at 12:30:45, mail jane.o'brien@example.com")
+    assert "2001:db8::42" not in out and "fe80::1" not in out and "42" not in out.split("at")[0].replace("2001:db8:0000", "")
+    assert "12:30:45" in out
+    assert "o'brien" not in out and "j***@example.com" in out
+    out = redact.redact_text("rua=mailto:x@example.com; ruf=https://reports.example/v1/AbCdEf0123456789xyzQ/collect?k=Zz9Yy8Xx7Ww6Vv5Uu")
+    assert "AbCdEf0123456789xyzQ" not in out and "Zz9Yy8Xx7Ww6Vv5Uu" not in out
+    assert "https://reports.example/" in out and "collect" in out
+
+
+def test_resolver_errors_are_never_reported_as_missing_controls():
+    t = good_table()
+    t[("TXT", "example.com")] = DnsAnswer("error", reason="timeout")
+    r = dns_source.run("example.com", FakeTransport(t), {"dkim_selectors": []})
+    assert r.status == "partial" and "TXT example.com: timeout" in r.reason
+    assert not [f for f in r.findings if f.id.startswith("dns.spf")]
+    assert "dns.dmarc.enforced" in {f.id for f in r.findings}  # checks that did run still report
+    md = report.to_markdown(report.build_report("org", "example.com", "retype", [r], [], "0", "T"))
+    assert "partial: TXT example.com: timeout" in md and "not a clean result" in md
+
+
+def test_spf_neutral_and_redirect_are_not_called_open_relay():
+    t = good_table()
+    t[("TXT", "example.com")] = ['"v=spf1 ?all"']
+    f = ids(t)
+    assert f["dns.spf.neutral"].severity == "medium" and "dns.spf.permissive" not in f
+    t[("TXT", "example.com")] = ['"v=spf1 redirect=_spf.example.net"']
+    f = ids(t)
+    assert "dns.spf.redirect" in f and not [k for k in f if k in ("dns.spf.no-all", "dns.spf.permissive")]
+
+
+def test_version_tags_need_a_boundary_and_duplicates_are_flagged():
+    t = good_table()
+    t[("TXT", "example.com")] = ['"v=spf10 -all"']
+    assert "dns.spf.missing" in ids(t)
+    t = good_table()
+    t[("TXT", "_dmarc.example.com")] = ['"v=DMARC1; p=reject"', '"v=DMARC1; p=none"']
+    f = ids(t)
+    assert "dns.dmarc.multiple" in f and "dns.dmarc.enforced" not in f
+
+
+def test_dkim_needs_a_real_key():
+    t = good_table()
+    t[("TXT", "a._domainkey.example.com")] = ['"just some text"']
+    t[("TXT", "b._domainkey.example.com")] = ['"v=DKIM1; k=rsa; p="']
+    t[("TXT", "c._domainkey.example.com")] = ['"v=DKIM1; k=rsa; p=MIGfMA0GCSqG"']
+    f = ids(t, dkim_selectors=["a", "b", "c"])
+    assert "dns.dkim.missing:a" in f and f["dns.dkim.revoked:b"].severity == "medium" and "dns.dkim.present:c" in f
+
+
+def test_null_mx_means_no_mail():
+    t = good_table()
+    t[("MX", "example.com")] = ["0 ."]
+    f = ids(t)
+    assert "dns.mx.none" in f and "dns.mx.list" not in f
