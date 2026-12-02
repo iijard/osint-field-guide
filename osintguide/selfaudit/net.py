@@ -14,14 +14,17 @@ import urllib.error
 import urllib.request
 from dataclasses import dataclass, field
 from typing import List, Optional
-from urllib.parse import urlparse
+from urllib.parse import unquote, urlparse
 
 from .. import __version__
+from .redact import _EMAIL, _mask_email
 
 # Hosts the audit may call over HTTPS. Each source adds its own host here when it is added.
 # crt.sh and api.certspotter.com: certificate transparency search. data.iana.org: the RDAP bootstrap file.
 # api.shodan.io: needs the user's own key. RDAP registry hosts are not listed: see Transport.admit_host.
-ALLOWED_HTTP_HOSTS = frozenset({"crt.sh", "api.certspotter.com", "data.iana.org", "api.shodan.io"})
+# Person mode: haveibeenpwned.com (needs the user's key), api.gravatar.com and api.github.com (both unauthenticated).
+ALLOWED_HTTP_HOSTS = frozenset({"crt.sh", "api.certspotter.com", "data.iana.org", "api.shodan.io",
+                                "haveibeenpwned.com", "api.gravatar.com", "api.github.com"})
 _HOST = re.compile(r"^[a-z0-9-]+(\.[a-z0-9-]+)+$")
 HTTP_TIMEOUT = 15
 DNS_LIFETIME = 5
@@ -105,7 +108,8 @@ class Transport:
             raise NetworkRefused("bad port in URL")
         if u.username or u.password or port not in (None, 443):
             raise NetworkRefused("URLs with credentials or a non-standard port are refused")
-        self.log.append("https GET %s%s" % (u.hostname, u.path))
+        # An address in the path ("%40") is decoded and masked here, so the log never holds a full address.
+        self.log.append("https GET %s%s" % (u.hostname, "/".join(_EMAIL.sub(_mask_email, seg) for seg in unquote(u.path).split("/"))))
         req = urllib.request.Request(url, headers=dict({"User-Agent": USER_AGENT}, **(headers or {})))
         opener = urllib.request.build_opener(_NoRedirect)
         try:

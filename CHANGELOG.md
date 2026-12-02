@@ -18,6 +18,11 @@ routine review-date updates are not.
 - `self-audit org --html` also writes one self-contained HTML page: severity counts, a "fix first" list, source
   status, and findings you can filter by severity. It has no scripts, no links and no outside requests, carries a
   Content Security Policy that blocks them, escapes every value, and is built from the already redacted report.
+- `self-audit person --email YOU --username YOU` checks only your own details: Have I Been Pwned breaches (needs your own
+  `HIBP_API_KEY`; reports credit haveibeenpwned.com), whether a public Gravatar profile is tied to your address (only a
+  hash is sent), and what GitHub shows a stranger (profile fields, and public commits that carry your address). It makes you
+  confirm the details are yours and retype the address, runs only in an interactive terminal, takes one email and one
+  username per run, and has no name, phone or address input. Report file names do not contain the address.
 
 ## 0.4.0, 2026-11-26
 

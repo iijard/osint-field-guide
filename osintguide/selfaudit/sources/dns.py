@@ -10,6 +10,7 @@ import re
 from ..findings import Finding, SourceResult
 
 ID = "dns"
+MODE = "org"
 _CHUNK = re.compile(r'"([^"]*)"')
 _SPF = re.compile(r"v=spf1(\s|$)", re.I)
 _DMARC = re.compile(r"v=dmarc1\s*(;|$)", re.I)

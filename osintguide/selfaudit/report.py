@@ -31,6 +31,7 @@ def build_report(mode, target, method, results, contacted, version, when, redact
         "redacted": bool(redact),
         "sources": [{"id": r.id, "status": r.status, "reason": r.reason} for r in sorted(results, key=lambda r: r.id)],
         "contacted": sorted(set(contacted)),
+        "attributions": sorted({r.attribution for r in results if r.attribution and r.status in ("ok", "partial")}),
         "findings": findings,
     }
     return redact_obj(rep) if redact else rep
@@ -60,6 +61,8 @@ def to_markdown(rep):
         if f["fix"]:
             L.append("  - fix: %s" % f["fix"])
     L += ["", "## What was contacted", ""] + ["- %s" % c for c in rep["contacted"]]
+    if rep.get("attributions"):
+        L += ["", "## Data sources", ""] + ["- %s" % a for a in rep["attributions"]]
     L.append("")
     return "\n".join(L)
 
@@ -79,18 +82,21 @@ def _write_atomic(path, text):
         raise
 
 
-def report_stem(rep):
+def report_stem(rep, name_key=None):
+    if rep["mode"] == "person":  # the target is an email address: keep it out of file names
+        # hash the real address (the report copy may be masked, and masked copies would collide)
+        return "self-audit-person-" + hashlib.sha256((name_key or rep["target"]).encode("utf-8")).hexdigest()[:8]
     dom = re.sub(r"[^a-z0-9.-]", "_", rep["target"].lower())
     if len(dom) > 120:  # keep file names under the 255-byte limit of common file systems
         dom = dom[:100] + "-" + hashlib.sha1(dom.encode()).hexdigest()[:8]
     return "self-audit-%s-%s" % (rep["mode"], dom)
 
 
-def write_report(rep, out_dir, html_page=False):
+def write_report(rep, out_dir, html_page=False, name_key=None):
     """Write the Markdown and JSON reports; with html_page also a self-contained .html page (a third path is returned)."""
     out = Path(out_dir)
     out.mkdir(parents=True, exist_ok=True)
-    stem = report_stem(rep)
+    stem = report_stem(rep, name_key)
     md, js = out / (stem + ".md"), out / (stem + ".json")
     _write_atomic(md, to_markdown(rep))
     _write_atomic(js, json.dumps(rep, indent=2, sort_keys=True, ensure_ascii=False) + "\n")

@@ -13,6 +13,7 @@ from ..net import NetworkRefused
 from ._util import capped, clean_names, failed, get_json
 
 ID = "ct"
+MODE = "org"
 CERTSPOTTER_PAGE = 100  # a full page means there may be more; we read the first page only
 # Host names that often point at systems not meant for the public.
 _SENSITIVE = re.compile(
