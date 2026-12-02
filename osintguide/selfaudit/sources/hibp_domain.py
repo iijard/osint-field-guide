@@ -44,7 +44,7 @@ def run(domain, transport, options):
     except NetworkRefused as e:
         return SourceResult(ID, "error", "HIBP domain search failed (%s)" % failed(e))
     if foreign:
-        return SourceResult(ID, "error", "HIBP gave an answer that was not from its API (HTTP 404)")
+        return SourceResult(ID, "error", "HIBP sent a 404 with a body, which is not its 'nothing found' answer (HTTP 404)")
     if st == 403:
         return SourceResult(ID, "skipped", "HIBP refused: the domain is not verified in your HIBP dashboard, or it is beyond your plan's limits (HTTP 403)")
     if st in (401, 429):
@@ -78,17 +78,23 @@ def run(domain, transport, options):
     found = [Finding("hibp-domain.summary", ID, "medium", "%d address%s at this domain appear%s in %d breach%s" % (
         people, "" if people == 1 else "es", "s" if people == 1 else "", len(by_breach), "" if len(by_breach) == 1 else "es"),
         {"addresses": people, "breaches": len(by_breach)}, _FIX)]
-    hidden = 0
+    hidden, unrated = 0, 0
     for name in sorted(by_breach):
         aliases = sorted(by_breach[name])
         ev = {"addresses_on_domain": len(aliases)}
         if include:
             ev["accounts"] = ["%s@%s" % (a, domain) for a in aliases[:MAX_ACCOUNTS]]
+            if len(aliases) > MAX_ACCOUNTS:
+                ev["accounts_omitted"] = len(aliases) - MAX_ACCOUNTS
         m = meta.get(name)
-        if m is None or m.get("IsSensitive"):
-            hidden += 1  # unknown or sensitive: never named
-            found.append(Finding("hibp-domain.breach:other%d" % hidden, ID, "medium" if m else "low",
-                                 "A breach that HIBP %s includes %d address%s at this domain" % ("marks as sensitive" if m else "details are not available for", len(aliases), "" if len(aliases) == 1 else "es"),
+        if m is None or m.get("IsSensitive") is not False:
+            # Named only when HIBP's list positively says "not sensitive". Missing, null or true: never named, and unrated.
+            hidden += 1
+            sensitive = m is not None and m.get("IsSensitive") is True
+            if not sensitive:
+                unrated += 1
+            found.append(Finding("hibp-domain.breach:other%d" % hidden, ID, "medium",
+                                 "A breach that HIBP %s includes %d address%s at this domain" % ("marks as sensitive" if sensitive else "gives no usable details for", len(aliases), "" if len(aliases) == 1 else "es"),
                                  ev, _FIX))
             continue
         classes = [str(c) for c in m.get("DataClasses") or []]
@@ -97,4 +103,6 @@ def run(domain, transport, options):
             len(aliases), "" if len(aliases) == 1 else "es", "is" if len(aliases) == 1 else "are", ev["breach"]), ev, _FIX))
     if note:
         return SourceResult(ID, "partial", note + "; breaches are not named or rated", found, attribution=ATTRIBUTION)
+    if unrated:
+        return SourceResult(ID, "partial", "HIBP's breach list gave no usable details for %d breach%s; they are counted but not named or rated" % (unrated, "" if unrated == 1 else "es"), found, attribution=ATTRIBUTION)
     return SourceResult(ID, "ok", findings=found, attribution=ATTRIBUTION)

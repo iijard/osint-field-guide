@@ -22,7 +22,7 @@ SEARCHES = [
     ("tokens", "the domain next to a token", '"{d}" token'),
     ("emails", "staff email addresses at the domain", '"@{d}"'),
     ("private-keys", "private keys that mention the domain", '"{d}" "BEGIN PRIVATE KEY"'),
-    ("env-files", "environment files that mention the domain", 'filename:.env "{d}"'),
+    ("env-files", "environment files that mention the domain", r'path:/(^|\/)\.env$/ "{d}"'),
 ]
 
 

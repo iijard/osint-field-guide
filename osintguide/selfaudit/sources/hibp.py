@@ -32,8 +32,8 @@ def plan(domain_or_email, options):
 
 
 def call(transport, url, key=None):
-    """GET from HIBP. Returns (status, parsed_json_or_None, foreign). `foreign` is True for a 404 whose body is not
-    JSON: a gateway or error page, which must not be read as HIBP saying "nothing found"."""
+    """GET from HIBP. Returns (status, parsed_json_or_None, foreign). `foreign` is True for a 404 that has any body at all:
+    HIBP answers "nothing found" with an empty 404, so a page or a JSON error from a gateway must not be read as that."""
     headers = {"Accept": "application/json"}
     if key:
         headers["hibp-api-key"] = key
@@ -43,7 +43,7 @@ def call(transport, url, key=None):
         data = json.loads(body.decode("utf-8")) if body else None
     except (ValueError, UnicodeDecodeError):
         data = None
-    return ans.status, data, bool(ans.status == 404 and body and data is None)
+    return ans.status, data, bool(ans.status == 404 and body)
 
 
 def _severity(classes):
@@ -61,7 +61,7 @@ def run(email, transport, options):
     except NetworkRefused as e:
         return SourceResult(ID, "error", "HIBP lookup failed (%s)" % failed(e))
     if foreign:
-        return SourceResult(ID, "error", "HIBP gave an answer that was not from its API (HTTP 404)")
+        return SourceResult(ID, "error", "HIBP sent a 404 with a body, which is not its 'nothing found' answer (HTTP 404)")
     msgs = {400: "the address was refused as malformed", 401: "the key was rejected", 403: "the key or request was refused",
             429: "rate limited, try again in a minute"}
     if st in msgs:

@@ -98,9 +98,42 @@ def test_a_sensitive_breach_is_never_named():
     assert "marks as sensitive" in {x.id: x for x in res.findings}["hibp-domain.breach:other1"].title
 
 
-def test_an_unlisted_breach_is_never_named_either():
+def test_an_unlisted_breach_is_never_named_and_the_source_is_partial():
     res = hibp_domain.run("example.com", fake({"alice": ["BrandNewBreach"]}), OPTS)
     assert "BrandNewBreach" not in blob(res) and "hibp-domain.breach:other1" in ids(res)
+    assert res.status == "partial" and "not named or rated" in res.reason
+    assert {x.id: x for x in res.findings}["hibp-domain.breach:other1"].severity == "medium"
+
+
+@pytest.mark.parametrize("flag", [None, "no", 0, "false"])
+def test_a_breach_is_named_only_when_hibp_positively_says_not_sensitive(flag):
+    entry = {"Name": "Adobe", "Title": "Adobe Title", "DataClasses": ["Passwords"]}
+    if flag != "missing":
+        entry["IsSensitive"] = flag
+    res = hibp_domain.run("example.com", Fake({DOM: {"alice": ["Adobe"]}, LIST: [entry]}), OPTS)
+    assert "Adobe" not in blob(res) and res.status == "partial"
+
+
+def test_a_missing_sensitivity_key_is_unknown_too():
+    res = hibp_domain.run("example.com", Fake({DOM: {"alice": ["Adobe"]}, LIST: [{"Name": "Adobe", "Title": "Adobe Title", "DataClasses": []}]}), OPTS)
+    assert "Adobe" not in blob(res) and res.status == "partial"
+
+
+def test_the_account_list_says_how_many_were_left_out():
+    many = {"u%03d" % i: ["Adobe"] for i in range(hibp_domain.MAX_ACCOUNTS + 5)}
+    res = hibp_domain.run("example.com", Fake({DOM: many, LIST: BREACH_LIST}), dict(OPTS, include_accounts=True))
+    ev = {x.id: x for x in res.findings}["hibp-domain.breach:Adobe"].evidence
+    assert len(ev["accounts"]) == hibp_domain.MAX_ACCOUNTS and ev["accounts_omitted"] == 5
+
+
+def test_a_json_404_from_a_gateway_is_not_none_found():
+    assert hibp_domain.run("example.com", Fake({DOM: (404, {"error": "route not found"})}), OPTS).status == "error"
+
+
+def test_the_env_file_search_uses_a_path_pattern():
+    res = githubcode.run("example.com", Fake(), {})
+    url = {x.id: x.evidence["open"] for x in res.findings}["github-code.search:env-files"]
+    assert "path%3A%2F%28%5E%7C%5C%2F%29%5C.env%24%2F+%22example.com%22" in url
 
 
 @pytest.mark.parametrize("bad_list", [500, (200, {"not": "a list"}), (200, [])])
