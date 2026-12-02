@@ -15,6 +15,9 @@ routine review-date updates are not.
   registration data over RDAP (expiry, transfer lock, public contact details), and, with your own `SHODAN_API_KEY`,
   Shodan's names and open ports for the domain's main addresses. The plan lists every third party that will see the
   domain name. `--skip SOURCE` leaves a source out. A source that fails or is skipped is reported as such, never as clean.
+- `self-audit org --html` also writes one self-contained HTML page: severity counts, a "fix first" list, source
+  status, and findings you can filter by severity. It has no scripts, no links and no outside requests, carries a
+  Content Security Policy that blocks them, escapes every value, and is built from the already redacted report.
 
 ## 0.4.0, 2026-11-26
 
