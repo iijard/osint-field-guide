@@ -29,6 +29,7 @@ def add_parser(sub):
                    help="leave a source out (repeatable): %s. Keys come from the environment: CERTSPOTTER_API_TOKEN, SHODAN_API_KEY" % ", ".join(s.ID for s in ALL_SOURCES))
     o.add_argument("--verify-token", metavar="TOKEN", help="unattended runs: token published in the TXT record _osint-guide.<domain> (or env OSINT_GUIDE_VERIFY_TOKEN)")
     o.add_argument("--out", default=DEFAULT_OUT, help="folder for the Markdown and JSON report (default: %(default)s)")
+    o.add_argument("--html", action="store_true", help="also write a self-contained HTML page (no scripts, no outside requests)")
     o.add_argument("--no-redact", action="store_true", help="do not mask emails, tokens and IPs (interactive runs only)")
     o.set_defaults(fn=cmd_org)
     return sa
@@ -78,7 +79,7 @@ def cmd_org(args, sections=None, tools=None, input_fn=None, is_tty=None, transpo
     results = engine.run_audit(conf, transport, sources, options) + left_out
     when = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%MZ")
     rep = report.build_report("org", conf.target, conf.method, results, transport.log, __version__, when, redact=not args.no_redact)
-    md, js = report.write_report(rep, args.out)
+    written = report.write_report(rep, args.out, html_page=getattr(args, "html", False))
     counts = {}
     for f in rep["findings"]:
         counts[f["severity"]] = counts.get(f["severity"], 0) + 1
@@ -86,5 +87,5 @@ def cmd_org(args, sections=None, tools=None, input_fn=None, is_tty=None, transpo
     for s in rep["sources"]:
         if s["status"] != "ok":
             out("Source %s: %s %s" % (s["id"], s["status"], s["reason"]))
-    out("Report: %s\n        %s" % (md, js))
+    out("Report: " + "\n        ".join(str(p) for p in written))
     return 0
