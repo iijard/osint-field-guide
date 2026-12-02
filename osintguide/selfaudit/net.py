@@ -9,6 +9,7 @@ Every request is recorded in `log` so the report can say what was contacted.
 """
 from __future__ import annotations
 
+import re
 import urllib.error
 import urllib.request
 from dataclasses import dataclass, field
@@ -18,7 +19,10 @@ from urllib.parse import urlparse
 from .. import __version__
 
 # Hosts the audit may call over HTTPS. Each source adds its own host here when it is added.
-ALLOWED_HTTP_HOSTS = frozenset()
+# crt.sh and api.certspotter.com: certificate transparency search. data.iana.org: the RDAP bootstrap file.
+# api.shodan.io: needs the user's own key. RDAP registry hosts are not listed: see Transport.admit_host.
+ALLOWED_HTTP_HOSTS = frozenset({"crt.sh", "api.certspotter.com", "data.iana.org", "api.shodan.io"})
+_HOST = re.compile(r"^[a-z0-9-]+(\.[a-z0-9-]+)+$")
 HTTP_TIMEOUT = 15
 DNS_LIFETIME = 5
 MAX_BODY = 5_000_000
@@ -52,6 +56,16 @@ class Transport:
     def __init__(self, resolver=None):
         self.log: List[str] = []
         self._resolver = resolver
+        self._admitted = set()
+
+    def admit_host(self, host: str) -> None:
+        """Allow HTTPS to one more host for this run only. Used for the registry server that the IANA
+        bootstrap file names for a domain's TLD. The host must be a plain public-looking DNS name:
+        no IP address, no single label, no local-only suffix."""
+        h = (host or "").lower().rstrip(".")
+        if not _HOST.match(h) or h.split(".")[-1].isdigit() or h.split(".")[-1] in ("local", "localhost", "internal", "lan", "home", "corp"):
+            raise NetworkRefused("host cannot be admitted: %s" % host)
+        self._admitted.add(h)
 
     def _get_resolver(self):
         if self._resolver is None:
@@ -82,8 +96,15 @@ class Transport:
 
     def http_get(self, url: str, headers: Optional[dict] = None) -> HttpAnswer:
         u = urlparse(url)
-        if u.scheme != "https" or (u.hostname or "").lower() not in ALLOWED_HTTP_HOSTS:
+        host = (u.hostname or "").lower()
+        if u.scheme != "https" or (host not in ALLOWED_HTTP_HOSTS and host not in self._admitted):
             raise NetworkRefused("host not on the allow-list: %s" % (u.hostname or url))
+        try:
+            port = u.port
+        except ValueError:
+            raise NetworkRefused("bad port in URL")
+        if u.username or u.password or port not in (None, 443):
+            raise NetworkRefused("URLs with credentials or a non-standard port are refused")
         self.log.append("https GET %s%s" % (u.hostname, u.path))
         req = urllib.request.Request(url, headers=dict({"User-Agent": USER_AGENT}, **(headers or {})))
         opener = urllib.request.build_opener(_NoRedirect)

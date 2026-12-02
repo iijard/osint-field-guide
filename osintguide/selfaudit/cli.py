@@ -7,10 +7,15 @@ import sys
 
 from .. import __version__
 from . import engine, gates, report
+from .findings import SourceResult
 from .net import Transport
+from .sources import ct as ct_source
 from .sources import dns as dns_source
+from .sources import rdap as rdap_source
+from .sources import shodan as shodan_source
 
 DEFAULT_OUT = "osint-self-audit"
+ALL_SOURCES = [dns_source, ct_source, rdap_source, shodan_source]
 
 
 def add_parser(sub):
@@ -20,6 +25,8 @@ def add_parser(sub):
     o.add_argument("domain")
     o.add_argument("--run", action="store_true", help="actually make the requests (without it, only the plan is printed)")
     o.add_argument("--dkim-selector", action="append", default=[], metavar="NAME", help="also check this DKIM selector (repeatable)")
+    o.add_argument("--skip", action="append", default=[], choices=[s.ID for s in ALL_SOURCES], metavar="SOURCE",
+                   help="leave a source out (repeatable): %s. Keys come from the environment: CERTSPOTTER_API_TOKEN, SHODAN_API_KEY" % ", ".join(s.ID for s in ALL_SOURCES))
     o.add_argument("--verify-token", metavar="TOKEN", help="unattended runs: token published in the TXT record _osint-guide.<domain> (or env OSINT_GUIDE_VERIFY_TOKEN)")
     o.add_argument("--out", default=DEFAULT_OUT, help="folder for the Markdown and JSON report (default: %(default)s)")
     o.add_argument("--no-redact", action="store_true", help="do not mask emails, tokens and IPs (interactive runs only)")
@@ -34,14 +41,21 @@ def cmd_org(args, sections=None, tools=None, input_fn=None, is_tty=None, transpo
     except gates.GateError as e:
         err(e)
         return 2
-    sources = [dns_source]
-    options = {"dkim_selectors": [s.strip().lower() for s in args.dkim_selector if s.strip()]}
+    skip = set(args.skip)
+    sources = [s for s in ALL_SOURCES if s.ID not in skip]
+    left_out = [SourceResult(s.ID, "skipped", "left out with --skip") for s in ALL_SOURCES if s.ID in skip]
+    options = {
+        "dkim_selectors": [s.strip().lower() for s in args.dkim_selector if s.strip()],
+        "now": datetime.datetime.now(datetime.timezone.utc),
+        "certspotter_token": os.environ.get("CERTSPOTTER_API_TOKEN") or None,
+        "shodan_key": os.environ.get("SHODAN_API_KEY") or None,
+    }
     token = args.verify_token or os.environ.get("OSINT_GUIDE_VERIFY_TOKEN")
 
     if not args.run:
         out("Plan for %s (nothing has been sent; add --run to go ahead)." % domain)
         out("Gate: " + ("DNS TXT %s.%s must hold the verification token" % (gates.TXT_LABEL, domain) if token else "you will see a permission notice and retype the domain"))
-        out("It will make these requests, through your system DNS resolver, and no others:")
+        out("It will make these requests and no others (DNS goes through your system resolver). Third parties will see the name %s:" % domain)
         for s in sources:
             for line in s.plan(domain, options):
                 out("  " + line)
@@ -61,7 +75,7 @@ def cmd_org(args, sections=None, tools=None, input_fn=None, is_tty=None, transpo
         err("--no-redact is only allowed on interactive runs")
         return 2
 
-    results = engine.run_audit(conf, transport, sources, options)
+    results = engine.run_audit(conf, transport, sources, options) + left_out
     when = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%MZ")
     rep = report.build_report("org", conf.target, conf.method, results, transport.log, __version__, when, redact=not args.no_redact)
     md, js = report.write_report(rep, args.out)
