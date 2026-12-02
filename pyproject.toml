@@ -5,11 +5,11 @@ build-backend = "hatchling.build"
 [project]
 name = "osint-field-guide"
 version = "0.4.0"
-description = "A curated OSINT tool guide with a command-line reader. Reads and prints only; never runs an install line."
+description = "A curated OSINT tool guide with a command-line reader and a self-audit of your own exposure. The guide commands only print; only self-audit makes requests, and only after a gate."
 readme = "README.md"
 license = { text = "MIT" }
 requires-python = ">=3.9"
-dependencies = ["pyyaml>=6"]
+dependencies = ["pyyaml>=6", "dnspython>=2.4"]
 keywords = ["osint", "reference", "cli"]
 classifiers = [
   "Programming Language :: Python :: 3",

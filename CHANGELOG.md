@@ -3,6 +3,15 @@
 Notable changes to the guide. Newest first. Tool-level changes (a tool added, dropped or re-rated) are recorded here;
 routine review-date updates are not.
 
+## Unreleased
+
+- Started `osint-guide self-audit`, the first command that makes network requests. This slice adds organization mode
+  with DNS and mail-record checks only (`self-audit org <domain>`). Without `--run` it prints what it would contact and
+  sends nothing. With `--run` it shows a permission notice and requires the domain to be retyped; unattended runs
+  must instead find a matching TXT record at `_osint-guide.<domain>`. Reports are Markdown plus JSON, redacted by
+  default. All network access goes through one module with a host allow-list, timeouts and no retries. Adds the
+  `dnspython` dependency. `pivot-map.json` and `tools.json` are unchanged.
+
 ## 0.4.0, 2026-11-26
 
 - Added `docs/tools.json` and `scripts/build_tools_json.py`: every one of the guide's 87 tools as data, with section,
