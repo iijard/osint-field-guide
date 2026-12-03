@@ -90,7 +90,7 @@ def report_stem(rep, name_key=None):
         return "self-audit-person-" + hashlib.sha256((name_key or rep["target"]).encode("utf-8")).hexdigest()[:8]
     dom = re.sub(r"[^a-z0-9.-]", "_", rep["target"].lower())
     if len(dom) > 120:  # keep file names under the 255-byte limit of common file systems
-        dom = dom[:100] + "-" + hashlib.sha1(dom.encode()).hexdigest()[:8]
+        dom = dom[:100] + "-" + hashlib.sha1(dom.encode(), usedforsecurity=False).hexdigest()[:8]
     return "self-audit-%s-%s" % (rep["mode"], dom)
 
 

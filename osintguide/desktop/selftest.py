@@ -27,16 +27,21 @@ class OfflineTransport:
         raise AssertionError("the self-test must not make HTTP requests")
 
 
+def _need(ok, why):
+    if not ok:
+        raise AssertionError(why)
+
+
 def run():
     with tempfile.TemporaryDirectory() as d:
         bad = controller.run("org", "example.com", "wrong.example", out_dir=d, transport=OfflineTransport(), skip=["ct", "rdap", "shodan", "hibp-domain", "github-code"])
-        assert not bad.ok, "the gate accepted a wrong retype"
+        _need(not bad.ok, "the gate accepted a wrong retype")
         t = OfflineTransport()
         good = controller.run("org", "example.com", "example.com", out_dir=d, transport=t, skip=["ct", "rdap", "shodan", "hibp-domain", "github-code"])
-        assert good.ok and t.log, "the engine did not run"
+        _need(good.ok and t.log, "the engine did not run")
         names = sorted(Path(f).suffix for f in good.files)
-        assert names == [".html", ".json", ".md"], names
-        assert good.html and "<html" in Path(good.html).read_text(encoding="utf-8").lower(), "no HTML report"
+        _need(names == [".html", ".json", ".md"], names)
+        _need(good.html and "<html" in Path(good.html).read_text(encoding="utf-8").lower(), "no HTML report")
     return "SELFTEST OK"
 
 
