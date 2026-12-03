@@ -1,0 +1,139 @@
+name: osint-guide self-audit
+description: >-
+  Weekly exposure check of your own domain from public sources (DNS, certificate logs, registration data, optional
+  Shodan and Have I Been Pwned). Runs only in a PRIVATE repository: reports and logs of a public repository are public.
+author: iijarrett
+branding:
+  icon: shield
+  color: gray-dark
+
+inputs:
+  domain:
+    description: The domain to check. It must be yours, and it must publish the consent record described in the README.
+    required: true
+  verify-token:
+    description: >-
+      The token published in the DNS TXT record _osint-guide.<domain> as osint-guide-verify=<token> (at least 16 characters).
+      Pass it as a secret. The record is the domain owner's consent for unattended runs.
+    required: true
+  skip:
+    description: "Sources to leave out, comma separated (dns, ct, rdap, shodan, hibp-domain, github-code)."
+    default: ""
+  github-org:
+    description: Limit the GitHub code-search links in the report to this GitHub organization.
+    default: ""
+  dkim-selectors:
+    description: DKIM selectors to check, comma separated.
+    default: ""
+  fail-on:
+    description: Fail the job if a finding is at or above this severity (high, medium or low). Empty means never.
+    default: ""
+  fail-on-incomplete:
+    description: Fail the job if a source ended in error or partial. A source that did not fully run is not a clean result.
+    default: "true"
+  upload-report:
+    description: Upload the Markdown, JSON and HTML reports as a workflow artifact (visible to everyone who can read the repository).
+    default: "true"
+  retention-days:
+    description: How long to keep the uploaded report.
+    default: "14"
+  token:
+    description: Token used only to ask GitHub whether this repository is private.
+    default: ${{ github.token }}
+
+runs:
+  using: composite
+  steps:
+    # Everything below is gated on this step: nothing is installed or run if it fails.
+    - name: Refuse to run in a public repository
+      id: guard
+      shell: bash
+      env:
+        GH_TOKEN: ${{ inputs.token }}
+        REPO: ${{ github.repository }}
+      run: |
+        set -euo pipefail
+        if ! private="$(gh api "repos/${REPO}" --jq '.private')"; then
+          echo "::error::Could not check whether ${REPO} is private, so the audit will not run."
+          exit 1
+        fi
+        if [ "${private}" != "true" ]; then
+          echo "::error::${REPO} is not a private repository. Reports and logs of a public repository are public, so the audit will not run here."
+          exit 1
+        fi
+
+    # A fresh directory for this invocation only, created after the guard passed. Later steps read nothing else.
+    - name: Prepare a fresh report directory
+      id: prep
+      shell: bash
+      run: |
+        set -euo pipefail
+        d="$(mktemp -d "${RUNNER_TEMP}/osint-guide-report.XXXXXX")"
+        echo "dir=${d}" >> "${GITHUB_OUTPUT}"
+
+    - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+      with:
+        python-version: "3.12"
+
+    - name: Install osint-guide from this action's own source
+      shell: bash
+      env:
+        ACTION_PATH: ${{ github.action_path }}
+      run: python -m pip install --disable-pip-version-check "${ACTION_PATH}"
+
+    - name: Run the audit
+      id: audit
+      shell: bash
+      env:
+        OSINT_GUIDE_VERIFY_TOKEN: ${{ inputs.verify-token }}
+        DOMAIN: ${{ inputs.domain }}
+        SKIP: ${{ inputs.skip }}
+        GITHUB_ORG: ${{ inputs.github-org }}
+        DKIM: ${{ inputs.dkim-selectors }}
+        FAIL_ON: ${{ inputs.fail-on }}
+        FAIL_INCOMPLETE: ${{ inputs.fail-on-incomplete }}
+        OUT_DIR: ${{ steps.prep.outputs.dir }}
+      run: |
+        set -u
+        args=(self-audit org --run --html --out "${OUT_DIR}")
+        IFS=',' read -r -a items <<< "${SKIP}"
+        for x in "${items[@]:-}"; do [ -n "${x// /}" ] && args+=(--skip "${x// /}"); done
+        IFS=',' read -r -a items <<< "${DKIM}"
+        for x in "${items[@]:-}"; do [ -n "${x// /}" ] && args+=(--dkim-selector "${x// /}"); done
+        [ -n "${GITHUB_ORG}" ] && args+=(--github-org "${GITHUB_ORG}")
+        [ -n "${FAIL_ON}" ] && args+=(--fail-on "${FAIL_ON}")
+        [ "${FAIL_INCOMPLETE}" = "true" ] && args+=(--fail-on-incomplete)
+        # The domain comes after "--" so a value that starts with a dash can never be read as an option.
+        rc=0
+        osint-guide "${args[@]}" -- "${DOMAIN}" || rc=$?
+        echo "exit-code=${rc}" >> "${GITHUB_OUTPUT}"
+        exit 0
+
+    - name: Show the report in the job summary
+      if: always() && steps.prep.outputs.dir != ''
+      shell: bash
+      env:
+        OUT_DIR: ${{ steps.prep.outputs.dir }}
+      run: |
+        for f in "${OUT_DIR}"/*.md; do
+          [ -f "$f" ] && cat "$f" >> "${GITHUB_STEP_SUMMARY}"
+        done
+        exit 0
+
+    - name: Upload the report
+      if: always() && steps.prep.outputs.dir != '' && inputs.upload-report == 'true'
+      uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+      with:
+        name: osint-guide-report
+        path: ${{ steps.prep.outputs.dir }}
+        retention-days: ${{ inputs.retention-days }}
+        if-no-files-found: ignore
+
+    - name: Fail the job if the audit asked for it
+      if: steps.audit.outputs.exit-code != '' && steps.audit.outputs.exit-code != '0'
+      shell: bash
+      env:
+        RC: ${{ steps.audit.outputs.exit-code }}
+      run: |
+        echo "::error::osint-guide exited with status ${RC}. See the report in the job summary."
+        exit "${RC}"

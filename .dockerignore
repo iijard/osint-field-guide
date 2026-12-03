@@ -1,0 +1,16 @@
+.git
+.github
+.venv
+.enola
+**/.env
+**/*.env
+**/.env.*
+**/*.pem
+**/*.key
+__pycache__
+*.pyc
+.pytest_cache
+osint-self-audit
+tests
+docs
+BACKLOG.md

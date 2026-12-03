@@ -6,7 +6,9 @@ import os
 import sys
 
 from .. import __version__
+from . import diff as diffmod
 from . import engine, gates, report
+from .findings import SEVERITIES
 from .findings import SourceResult
 from .net import Transport
 from .sources import ct as ct_source
@@ -30,6 +32,10 @@ def _common(p, sources, keys_help):
                    help="leave a source out (repeatable): %s. %s" % (", ".join(s.ID for s in sources), keys_help))
     p.add_argument("--out", default=DEFAULT_OUT, help="folder for the Markdown and JSON report (default: %(default)s)")
     p.add_argument("--html", action="store_true", help="also write a self-contained HTML page (no scripts, no outside requests)")
+    p.add_argument("--fail-on", choices=["high", "medium", "low"], metavar="SEVERITY",
+                   help="exit with status 1 if any finding is at or above this severity (for scheduled runs)")
+    p.add_argument("--fail-on-incomplete", action="store_true",
+                   help="exit with status 1 if any source ended in error or partial (a source that did not fully run is not a clean result)")
 
 
 def add_parser(sub):
@@ -44,6 +50,12 @@ def add_parser(sub):
     o.add_argument("--verify-token", metavar="TOKEN", help="unattended runs: token published in the TXT record _osint-guide.<domain> (or env OSINT_GUIDE_VERIFY_TOKEN)")
     o.add_argument("--no-redact", action="store_true", help="do not mask emails, tokens and IPs (interactive runs only)")
     o.set_defaults(fn=cmd_org)
+
+    d = mode.add_parser("diff", help="compare two saved JSON reports of the same target (offline, makes no request)")
+    d.add_argument("old", help="the earlier report (.json)")
+    d.add_argument("new", help="the later report (.json)")
+    d.add_argument("--fail-on-new", choices=["high", "medium", "low"], metavar="SEVERITY", help="exit with status 1 if a new finding is at or above this severity")
+    d.set_defaults(fn=cmd_diff)
 
     p = mode.add_parser("person", help="person mode: checks only YOUR OWN email address and GitHub username")
     p.add_argument("--email", required=True, help="your own email address (one per run)")
@@ -69,6 +81,30 @@ def _finish(args, conf, transport, sources, all_sources, options, out, mode):
         if s["status"] != "ok":
             out("Source %s: %s %s" % (s["id"], s["status"], s["reason"]))
     out("Report: " + "\n        ".join(str(p) for p in written))
+    rc = 0
+    fail_on = getattr(args, "fail_on", None)
+    if fail_on and any(f["severity"] in SEVERITIES and SEVERITIES.index(f["severity"]) <= SEVERITIES.index(fail_on) for f in rep["findings"]):
+        out("Failing: a finding is at or above %s (--fail-on)." % fail_on)
+        rc = 1
+    if getattr(args, "fail_on_incomplete", False) and any(s["status"] in ("error", "partial") for s in rep["sources"]):
+        out("Failing: a source did not fully run (--fail-on-incomplete).")
+        rc = 1
+    return rc
+
+
+def cmd_diff(args, sections=None, tools=None, out=print):
+    try:
+        old, new = diffmod.load(args.old), diffmod.load(args.new)
+        res = diffmod.compare(old, new)
+    except diffmod.DiffError as e:
+        print("osint-guide self-audit: %s" % e, file=sys.stderr)
+        return 2
+    for line in diffmod.render(old, new, res):
+        out(line)
+    if args.fail_on_new and diffmod.worst_new(res, args.fail_on_new):
+        out("")
+        out("Failing: a new finding is at or above %s (--fail-on-new)." % args.fail_on_new)
+        return 1
     return 0
 
 
