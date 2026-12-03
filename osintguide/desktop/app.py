@@ -25,6 +25,10 @@ def build(root):
     keys = {k: tk.StringVar() for k in controller.KEY_ENV}
     out_dir = tk.StringVar(value=str(controller.DEFAULT_OUT))
     skips = {}
+    state = {"shown": None, "running": False}
+
+    def current():
+        return (mode.get(), target.get().strip(), user.get().strip())
 
     top = ttk.Frame(root)
     top.pack(fill="x", **pad)
@@ -101,22 +105,41 @@ def build(root):
             b = ttk.Checkbutton(srcf, text=sid, variable=skips[sid])
             b.pack(side="left", padx=6)
             src_boxes.append(b)
+        state["shown"] = None
         write(notice_box, "")
         run_btn.configure(state="disabled")
 
+    def invalidate(*_):
+        """Consent belongs to exactly what the notice showed. Any change to it voids the notice and the typed answers."""
+        if state["shown"] is not None and state["shown"] != current():
+            state["shown"] = None
+            typed.set("")
+            attest.set("")
+            write(notice_box, "You changed the details. Show the permission notice again.")
+            run_btn.configure(state="disabled")
+
     def show_notice():
+        if state["running"]:
+            return
         try:
             write(notice_box, controller.notice(mode.get(), target.get(), user.get() or None))
         except gates.GateError as e:
+            state["shown"] = None
             write(notice_box, "Cannot continue: %s" % e)
+            run_btn.configure(state="disabled")
             return
+        state["shown"] = current()
         run_btn.configure(state="normal")
 
     def go():
+        if state["running"] or state["shown"] is None or state["shown"] != current():
+            invalidate()
+            return
+        state["running"] = True
         run_btn.configure(state="disabled")
         write(log, "Running. This can take a minute...")
         args = dict(
-            mode=mode.get(), target=target.get(), typed=typed.get(), username=user.get() or None, attest=attest.get(),
+            mode=state["shown"][0], target=state["shown"][1], typed=typed.get(), username=state["shown"][2] or None, attest=attest.get(),
             skip=[k for k, v in skips.items() if v.get()], keys={k: v.get().strip() for k, v in keys.items()}, out_dir=out_dir.get(),
         )
 
@@ -131,11 +154,17 @@ def build(root):
 
     def done(o):
         write(log, controller.summary(o))
-        run_btn.configure(state="normal")
+        state["running"] = False
+        for v in keys.values():
+            v.set("")  # keys are for one run only
+        run_btn.configure(state="normal" if state["shown"] is not None else "disabled")
         if o.ok and o.html:
             webbrowser.open(Path(o.html).resolve().as_uri())
 
+    for var in (mode, target, user):
+        var.trace_add("write", invalidate)
     refresh()
+    root.osint_parts = {"state": state, "mode": mode, "target": target, "user": user, "typed": typed, "attest": attest, "run_btn": run_btn, "show": show_notice}
     return root
 
 

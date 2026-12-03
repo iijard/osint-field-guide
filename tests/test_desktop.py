@@ -127,7 +127,7 @@ def test_release_workflow_is_pinned_least_privilege_and_draft_only():
 
 
 @pytest.mark.skipif(sys.platform.startswith("linux"), reason="needs a display for Tk")
-def test_window_builds_and_closes():
+def test_window_builds_and_consent_is_bound_to_what_the_notice_showed():
     import tkinter as tk
     from osintguide.desktop import app
 
@@ -136,6 +136,23 @@ def test_window_builds_and_closes():
     except tk.TclError:
         pytest.skip("no display")
     root.withdraw()
-    app.build(root)
-    root.update()
-    root.destroy()
+    try:
+        app.build(root)
+        root.update()
+        p = root.osint_parts
+        p["mode"].set("person")
+        p["target"].set("me@example.com")
+        p["user"].set("octo")
+        p["show"]()
+        assert str(p["run_btn"]["state"]) == "normal"
+        p["typed"].set("me@example.com")
+        p["attest"].set("yes")
+        p["user"].set("someone-else")  # not the details the notice showed
+        assert p["state"]["shown"] is None and str(p["run_btn"]["state"]) == "disabled"
+        assert p["typed"].get() == "" and p["attest"].get() == ""
+        p["show"]()
+        p["state"]["running"] = True
+        p["show"]()  # while a run is active, showing the notice does nothing
+        assert p["state"]["shown"] is not None and p["state"]["running"] is True
+    finally:
+        root.destroy()
