@@ -1,0 +1,32 @@
+# Copy this file to .github/workflows/ in a PRIVATE repository that belongs to your organization.
+# Before the first run, publish the consent record in DNS (see README, "Run it on a schedule"):
+#   _osint-guide.example.com.  TXT  "osint-guide-verify=<a random token of at least 16 characters>"
+# and store the same token as the repository secret OSINT_GUIDE_VERIFY_TOKEN.
+# The action refuses to run in a public repository, because reports and logs there are public.
+name: Weekly exposure self-audit
+
+on:
+  schedule:
+    - cron: "17 6 * * 1" # Mondays 06:17 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: self-audit
+  cancel-in-progress: false
+
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      # Pin to a release tag, or better a full commit SHA, and let Dependabot propose updates.
+      - uses: iijarrett/osint-field-guide@v0.5.0
+        with:
+          domain: example.com
+          verify-token: ${{ secrets.OSINT_GUIDE_VERIFY_TOKEN }}
+          fail-on: high
+          # skip: shodan,hibp-domain
+          # github-org: your-github-org

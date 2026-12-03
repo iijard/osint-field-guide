@@ -1,0 +1,13 @@
+.git
+.github
+.venv
+.enola
+.env
+*.env
+__pycache__
+*.pyc
+.pytest_cache
+osint-self-audit
+tests
+docs
+BACKLOG.md
