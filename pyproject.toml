@@ -25,6 +25,9 @@ Issues = "https://github.com/iijarrett/osint-field-guide/issues"
 [project.scripts]
 osint-guide = "osintguide.cli:main"
 
+[project.gui-scripts]
+osint-guide-gui = "osintguide.desktop.app:main"
+
 [tool.hatch.build.targets.wheel]
 packages = ["osintguide"]
 
