@@ -9,3 +9,7 @@ updates:
   - package-ecosystem: pip
     directory: /
     schedule: {interval: weekly}
+    # The project supports Python 3.9 and pytest 9 needs 3.10 or newer, so do not raise the floor.
+    ignore:
+      - dependency-name: pytest
+        update-types: ["version-update:semver-major", "version-update:semver-minor"]
