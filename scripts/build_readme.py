@@ -215,8 +215,9 @@ def render_readme(sections, tools, skips):
         "browser. The same graph as data is in [docs/pivot-map.json](docs/pivot-map.json).\n")
     out.append("## Read it from the terminal\n")
     out.append(
-        "The same data is available offline as a small command-line reader. It prints entries, cautions and the install lines for "
-        "your OS, and **never runs anything**.\n\n"
+        "The same data is available offline as a small command-line reader. The guide commands only print entries, cautions and the "
+        "install lines for your OS, and **never run anything**. The one exception is `self-audit` (next section), which makes "
+        "network requests, and only after you pass a permission gate.\n\n"
         "```sh\n"
         "pipx install git+https://github.com/%s     # or: pip install .  from a clone\n"
         "osint-guide search username                    # find entries by word\n"
@@ -225,6 +226,18 @@ def render_readme(sections, tools, skips):
         "osint-guide list --tier gated                  # the entries that carry a caution\n"
         "```\n\n"
         "Add `--json` to any command to pipe the result into your own tools.\n" % OWNER_REPO)
+    out.append("## Check your own exposure\n")
+    out.append(
+        "`osint-guide self-audit` shows what a stranger could find about **you** or **your organization** from public sources only: "
+        "DNS and mail records, certificate logs, registration data, breach exposure (with your own Have I Been Pwned key), and what GitHub "
+        "and Gravatar show. It asks for permission before it sends anything, hides emails and addresses in its reports, and "
+        "can run weekly on a company domain (Docker image, GitHub Action) or as a desktop app. Details and limits: "
+        "[docs/SELF-AUDIT.md](docs/SELF-AUDIT.md).\n\n"
+        "```sh\n"
+        "osint-guide self-audit org example.com                 # plan only, nothing is sent\n"
+        "osint-guide self-audit org example.com --run --html    # after the permission step\n"
+        "osint-guide self-audit diff old.json new.json          # what changed between two runs\n"
+        "```\n")
     out.append("## The guide\n")
     for s in sections:
         if s["rank"] == SKIP_SLUG[:2]:
