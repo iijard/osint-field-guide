@@ -46,6 +46,7 @@ runs:
   steps:
     # Everything below is gated on this step: nothing is installed or run if it fails.
     - name: Refuse to run in a public repository
+      id: guard
       shell: bash
       env:
         GH_TOKEN: ${{ inputs.token }}
@@ -60,6 +61,15 @@ runs:
           echo "::error::${REPO} is not a private repository. Reports and logs of a public repository are public, so the audit will not run here."
           exit 1
         fi
+
+    # A fresh directory for this invocation only, created after the guard passed. Later steps read nothing else.
+    - name: Prepare a fresh report directory
+      id: prep
+      shell: bash
+      run: |
+        set -euo pipefail
+        d="$(mktemp -d "${RUNNER_TEMP}/osint-guide-report.XXXXXX")"
+        echo "dir=${d}" >> "${GITHUB_OUTPUT}"
 
     - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
       with:
@@ -82,9 +92,9 @@ runs:
         DKIM: ${{ inputs.dkim-selectors }}
         FAIL_ON: ${{ inputs.fail-on }}
         FAIL_INCOMPLETE: ${{ inputs.fail-on-incomplete }}
-        OUT_DIR: ${{ runner.temp }}/osint-guide-report
+        OUT_DIR: ${{ steps.prep.outputs.dir }}
       run: |
-        set -uo pipefail
+        set -u
         args=(self-audit org --run --html --out "${OUT_DIR}")
         IFS=',' read -r -a items <<< "${SKIP}"
         for x in "${items[@]:-}"; do [ -n "${x// /}" ] && args+=(--skip "${x// /}"); done
@@ -94,16 +104,16 @@ runs:
         [ -n "${FAIL_ON}" ] && args+=(--fail-on "${FAIL_ON}")
         [ "${FAIL_INCOMPLETE}" = "true" ] && args+=(--fail-on-incomplete)
         # The domain comes after "--" so a value that starts with a dash can never be read as an option.
-        osint-guide "${args[@]}" -- "${DOMAIN}"
-        rc=$?
+        rc=0
+        osint-guide "${args[@]}" -- "${DOMAIN}" || rc=$?
         echo "exit-code=${rc}" >> "${GITHUB_OUTPUT}"
         exit 0
 
     - name: Show the report in the job summary
-      if: always()
+      if: always() && steps.prep.outputs.dir != ''
       shell: bash
       env:
-        OUT_DIR: ${{ runner.temp }}/osint-guide-report
+        OUT_DIR: ${{ steps.prep.outputs.dir }}
       run: |
         for f in "${OUT_DIR}"/*.md; do
           [ -f "$f" ] && cat "$f" >> "${GITHUB_STEP_SUMMARY}"
@@ -111,11 +121,11 @@ runs:
         exit 0
 
     - name: Upload the report
-      if: always() && inputs.upload-report == 'true'
+      if: always() && steps.prep.outputs.dir != '' && inputs.upload-report == 'true'
       uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
       with:
         name: osint-guide-report
-        path: ${{ runner.temp }}/osint-guide-report
+        path: ${{ steps.prep.outputs.dir }}
         retention-days: ${{ inputs.retention-days }}
         if-no-files-found: ignore
 

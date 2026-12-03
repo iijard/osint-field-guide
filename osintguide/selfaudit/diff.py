@@ -7,6 +7,8 @@ not run is not a fix.
 from __future__ import annotations
 
 import json
+import os
+import stat
 from pathlib import Path
 
 from .findings import SEVERITIES
@@ -19,20 +21,48 @@ class DiffError(Exception):
     pass
 
 
+def clean(text, limit=160):
+    """Report text can carry other people's data (DNS records, breach titles). Never send control characters to a terminal."""
+    s = "".join(c if c.isprintable() else "?" for c in str(text))
+    return s if len(s) <= limit else s[: limit - 3] + "..."
+
+
 def load(path):
     p = Path(path)
+    name = clean(p.name, 80)
+    fd = None
     try:
-        if p.stat().st_size > MAX_REPORT:
-            raise DiffError("%s is too large to be a report" % p.name)
-        data = json.loads(p.read_text(encoding="utf-8"))
+        # Open once without blocking (a FIFO would hang), insist on a regular file, and cap the real read.
+        fd = os.open(str(p), os.O_RDONLY | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_BINARY", 0))
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
+            raise DiffError("%s is not a regular file" % name)
+        with os.fdopen(fd, "rb") as fh:
+            fd = None
+            raw = fh.read(MAX_REPORT + 1)
+        if len(raw) > MAX_REPORT:
+            raise DiffError("%s is too large to be a report" % name)
+        data = json.loads(raw.decode("utf-8"))
+    except DiffError:
+        raise
     except OSError as e:
-        raise DiffError("cannot read %s: %s" % (p.name, type(e).__name__))
-    except (ValueError, UnicodeDecodeError):
-        raise DiffError("%s is not valid JSON" % p.name)
+        raise DiffError("cannot read %s: %s" % (name, type(e).__name__))
+    except (ValueError, UnicodeDecodeError, RecursionError):
+        raise DiffError("%s is not valid JSON" % name)
+    finally:
+        if fd is not None:
+            os.close(fd)
     if not isinstance(data, dict) or data.get("tool") != TOOL or data.get("schema_version") != 1:
-        raise DiffError("%s is not a self-audit report this version understands" % p.name)
+        raise DiffError("%s is not a self-audit report this version understands" % name)
     if not isinstance(data.get("findings"), list) or not isinstance(data.get("sources"), list):
-        raise DiffError("%s is missing its findings or sources" % p.name)
+        raise DiffError("%s is missing its findings or sources" % name)
+    seen = set()
+    for f in data["findings"]:
+        if not isinstance(f, dict) or not isinstance(f.get("id"), str) or not isinstance(f.get("source"), str) or f["id"] in seen:
+            raise DiffError("%s has a malformed or duplicate finding" % name)
+        seen.add(f["id"])
+    for s in data["sources"]:
+        if not isinstance(s, dict) or not isinstance(s.get("id"), str) or not isinstance(s.get("status"), str):
+            raise DiffError("%s has a malformed source entry" % name)
     return data
 
 
@@ -49,8 +79,8 @@ def compare(old, new):
     n = {f["id"]: f for f in new["findings"] if isinstance(f, dict) and "id" in f}
     osrc = {s["id"]: s["status"] for s in old["sources"] if isinstance(s, dict)}
     nsrc = {s["id"]: s["status"] for s in new["sources"] if isinstance(s, dict)}
-    ok_now = {k for k, v in nsrc.items() if v in ("ok", "manual")}
-    ok_before = {k for k, v in osrc.items() if v in ("ok", "manual")}
+    ok_now = {k for k, v in nsrc.items() if v == "ok"}
+    ok_before = {k for k, v in osrc.items() if v == "ok"}
 
     result = {"new": [], "resolved": [], "not_rechecked": [], "changed": [], "sources": []}
     for fid in sorted(n):

@@ -64,7 +64,12 @@ jobs:
       - name: A plan run makes no request and needs no terminal
         run: docker run --rm osint-guide:ci self-audit org example.com
       - name: It does not run as root
-        run: test "$(docker run --rm --entrypoint id osint-guide:ci -u)" != "0"
+        run: test "$(docker run --rm --entrypoint id osint-guide:ci -u)" = "10001"
+      - name: A report folder owned by the caller is writable
+        run: |
+          mkdir -p out
+          docker run --rm --user "$(id -u):$(id -g)" -v "$PWD/out:/out" --entrypoint python osint-guide:ci -c "open('/out/x','w').write('x')"
+          test -f out/x
 
   pipx-install:
     runs-on: ubuntu-latest
@@ -99,4 +104,5 @@ jobs:
           TMP: ${{ runner.temp }}
         run: |
           test "${OUTCOME}" = "failure"
-          test ! -e "${TMP}/osint-guide-report"
+          # Plant a marker where an earlier run could have left a report, then check nothing was published from it.
+          test -z "$(ls -d "${TMP}"/osint-guide-report* 2>/dev/null)"

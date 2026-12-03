@@ -158,7 +158,7 @@ def test_dockerfile_is_pinned_and_not_root():
 
 def test_dockerignore_keeps_secrets_and_local_files_out():
     ig = read(".dockerignore").split()
-    for need in (".git", ".env", ".venv", "osint-self-audit"):
+    for need in (".git", "**/.env", ".venv", "osint-self-audit"):
         assert need in ig
 
 
@@ -210,3 +210,55 @@ def test_dependabot_covers_actions_docker_and_pip():
     d = read(".github/dependabot.yml")
     for eco in ("github-actions", "docker", "pip"):
         assert "package-ecosystem: %s" % eco in d
+
+
+# ---- review fixes -----------------------------------------------------------
+
+import os
+import sys
+
+
+@pytest.mark.skipif(not hasattr(os, "mkfifo"), reason="needs a FIFO")
+def test_diff_load_does_not_block_on_a_fifo(tmp_path):
+    p = tmp_path / "pipe.json"
+    os.mkfifo(str(p))
+    with pytest.raises(diffmod.DiffError):
+        diffmod.load(p)
+
+
+def test_diff_load_errors_never_echo_control_characters(tmp_path):
+    name = "bad\x1b[31m.json" if sys.platform != "win32" else "bad.json"
+    p = tmp_path / name
+    p.write_text("nope", encoding="utf-8")
+    with pytest.raises(diffmod.DiffError) as e:
+        diffmod.load(p)
+    assert all(c.isprintable() for c in str(e.value))
+
+
+def test_diff_load_rejects_duplicate_and_malformed_records(tmp_path):
+    dup = rep([("a", "dns", "low"), ("a", "dns", "high")])
+    with pytest.raises(diffmod.DiffError):
+        diffmod.load(write(tmp_path, "d.json", dup))
+    bad = rep()
+    bad["sources"] = [{"status": "ok"}]
+    with pytest.raises(diffmod.DiffError):
+        diffmod.load(write(tmp_path, "b.json", bad))
+
+
+def test_a_manual_status_does_not_resolve_findings():
+    old = rep([("a", "dns", "high")])
+    res = diffmod.compare(old, rep([], sources=[("dns", "manual")]))
+    assert res["resolved"] == [] and len(res["not_rechecked"]) == 1
+
+
+def test_action_uses_a_fresh_report_directory_and_gates_publication_on_it():
+    a = read("action.yml")
+    assert "mktemp -d" in a
+    assert a.index("id: guard") < a.index("id: prep")
+    assert a.count("steps.prep.outputs.dir != ''") >= 2
+    assert "runner.temp }}/osint-guide-report" not in a
+
+
+def test_dockerignore_excludes_nested_secrets():
+    ig = read(".dockerignore").split()
+    assert "**/.env" in ig and "**/*.pem" in ig
