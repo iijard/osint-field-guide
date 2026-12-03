@@ -3,8 +3,20 @@
 Notable changes to the guide. Newest first. Tool-level changes (a tool added, dropped or re-rated) are recorded here;
 routine review-date updates are not.
 
-## Unreleased
+## 0.5.0, 2026-12-03
 
+- **Delivery for `self-audit`.** `osint-guide self-audit diff OLD.json NEW.json` compares two saved reports offline: new,
+  resolved and changed findings, and "not rechecked" for findings whose source did not run in full the second time.
+  `--fail-on SEVERITY` and `--fail-on-incomplete` give scheduled runs a non-zero exit code. A `Dockerfile` (base image pinned
+  by digest, non-root user) and a composite GitHub Action (`action.yml`) run the audit on a company's own domain; the Action
+  refuses to run in a public repository and needs the DNS TXT consent token. `examples/self-audit-weekly.yml` is a weekly
+  workflow to copy into a private repository. Dependabot keeps the pinned actions, base image and Python dependencies fresh.
+- **Desktop app.** `osint-guide-gui` (and one-file downloads for Windows, and macOS on Apple Silicon and Intel) is a window
+  around the same gates, sources and reports. It shows the same permission notice, needs the same retyped confirmation,
+  voids that confirmation if the details change, keeps API keys in memory for one run only, and always writes redacted
+  reports. The apps are unsigned; the release workflow builds them, self-tests each build, publishes SHA-256 sums and only
+  ever creates a draft release. New docs page: `docs/SELF-AUDIT.md`.
+- The guide commands still never run anything; the README now says that `self-audit` is the one exception.
 - Started `osint-guide self-audit`, the first command that makes network requests. This slice adds organization mode
   with DNS and mail-record checks only (`self-audit org <domain>`). Without `--run` it prints what it would contact and
   sends nothing. With `--run` it shows a permission notice and requires the domain to be retyped; unattended runs
