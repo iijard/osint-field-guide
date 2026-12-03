@@ -58,6 +58,8 @@ def registered_domain(host):
 
 def fetch(url, method="GET", timeout=15):
     """Return (status, final_url). status is 0 on a network failure; final_url is None then."""
+    if not url.lower().startswith(("http://", "https://")):  # never open file: or other schemes named in the data
+        return 0, None
     req = urllib.request.Request(url, method=method, headers={"User-Agent": UA, "Accept": "text/html,*/*;q=0.8"})
     try:
         with urllib.request.urlopen(req, timeout=timeout, context=ssl.create_default_context()) as r:
