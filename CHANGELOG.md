@@ -23,6 +23,11 @@ routine review-date updates are not.
   hash is sent), and what GitHub shows a stranger (profile fields, and public commits that carry your address). It makes you
   confirm the details are yours and retype the address, runs only in an interactive terminal, takes one email and one
   username per run, and has no name, phone or address input. Report file names do not contain the address.
+- `self-audit org` gained two sources. `hibp-domain` is the Have I Been Pwned domain search (needs your own `HIBP_API_KEY`
+  and a domain verified in your HIBP dashboard, which is HIBP's own proof that you control it): the report shows counts by
+  breach, never staff addresses unless you run interactively with `--no-redact`, and never names a breach HIBP marks as
+  sensitive. `github-code` makes no request at all: it writes ready-made GitHub code-search links for the domain (limit them
+  with `--github-org`) for you to open while signed in, and is marked `manual` in the report because nothing was checked.
 
 ## 0.4.0, 2026-11-26
 

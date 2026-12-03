@@ -31,6 +31,21 @@ def plan(domain_or_email, options):
     return ["HTTPS haveibeenpwned.com /api/v3/breachedaccount/<your email address>  (your key goes in a header)"]
 
 
+def call(transport, url, key=None):
+    """GET from HIBP. Returns (status, parsed_json_or_None, foreign). `foreign` is True for a 404 that has any body at all:
+    HIBP answers "nothing found" with an empty 404, so a page or a JSON error from a gateway must not be read as that."""
+    headers = {"Accept": "application/json"}
+    if key:
+        headers["hibp-api-key"] = key
+    ans = transport.http_get(url, headers)
+    body = ans.body.strip()
+    try:
+        data = json.loads(body.decode("utf-8")) if body else None
+    except (ValueError, UnicodeDecodeError):
+        data = None
+    return ans.status, data, bool(ans.status == 404 and body)
+
+
 def _severity(classes):
     low = {str(c).lower() for c in classes}
     return "high" if low & _HIGH else "medium" if low & _MEDIUM else "low"
@@ -42,16 +57,11 @@ def run(email, transport, options):
         return SourceResult(ID, "skipped", "HIBP_API_KEY is not set (breach lookups need a paid key)")
     url = "https://haveibeenpwned.com/api/v3/breachedaccount/%s?truncateResponse=false" % quote(email, safe="")
     try:
-        ans = transport.http_get(url, {"hibp-api-key": key, "Accept": "application/json"})
+        st, data, foreign = call(transport, url, key)
     except NetworkRefused as e:
         return SourceResult(ID, "error", "HIBP lookup failed (%s)" % failed(e))
-    st, body = ans.status, ans.body.strip()
-    try:
-        data = json.loads(body.decode("utf-8")) if body else None
-    except (ValueError, UnicodeDecodeError):
-        data = None
-    if st == 404 and body and data is None:  # a web page or other non-JSON answer is not HIBP saying "no breaches"
-        return SourceResult(ID, "error", "HIBP gave an answer that was not from its API (HTTP 404)")
+    if foreign:
+        return SourceResult(ID, "error", "HIBP sent a 404 with a body, which is not its 'nothing found' answer (HTTP 404)")
     msgs = {400: "the address was refused as malformed", 401: "the key was rejected", 403: "the key or request was refused",
             429: "rate limited, try again in a minute"}
     if st in msgs:

@@ -23,7 +23,7 @@ main{max-width:60rem;margin:0 auto}h1{font-size:1.4rem;margin:0 0 .25rem}h2{font
 .count b{font-size:1.2rem;display:block}.tablewrap{overflow-x:auto}table{border-collapse:collapse;width:100%}
 th,td{text-align:left;padding:.4rem .6rem;border-bottom:1px solid var(--line);vertical-align:top}
 .badge{display:inline-block;border:1px solid currentColor;border-radius:99px;padding:0 .55rem;font-size:.8rem;font-weight:600;white-space:nowrap}
-.s-ok{color:var(--ok)}.s-partial,.s-skipped,.s-error{color:var(--medium)}.s-error{color:var(--high)}
+.s-manual{color:var(--info)}.s-ok{color:var(--ok)}.s-partial,.s-skipped,.s-error{color:var(--medium)}.s-error{color:var(--high)}
 .v-high{color:var(--high)}.v-medium{color:var(--medium)}.v-low{color:var(--low)}.v-info{color:var(--info)}
 ol.first{padding-left:1.2rem}ol.first li{margin:.5rem 0}code{font:13px ui-monospace,Menlo,Consolas,monospace;background:var(--card);padding:.05rem .3rem;border-radius:4px;word-break:break-word}
 .filter{display:flex;flex-wrap:wrap;gap:.4rem;margin:.5rem 0 1rem;position:relative}.filter input{position:absolute;opacity:0;pointer-events:none}.filter .list{flex-basis:100%;margin-top:.4rem}
@@ -74,10 +74,14 @@ def to_html(rep) -> str:
            '<p class="meta">Run %s · tool %s · %s · confirmed by %s</p>' % (
                _e(rep["run_at"]), _e(rep["tool_version"]), "redacted" if rep["redacted"] else "NOT redacted", _e(rep["confirmed_by"]))]
 
-    bad = [s for s in rep["sources"] if s["status"] != "ok"]
+    bad = [s for s in rep["sources"] if s["status"] not in ("ok", "manual")]
+    manual = [s for s in rep["sources"] if s["status"] == "manual"]
     if bad:
         out.append('<div class="warn"><b>Not every source ran in full.</b> A source that was partial, skipped or failed proves '
                    "nothing about what it missed. That is not a clean result.</div>")
+
+    if manual:
+        out.append('<div class="warn"><b>Some steps are yours.</b> A source marked manual only prepared links for you to open. Nothing was checked for you.</div>')
 
     out.append('<div class="counts">')
     for s in SEVERITIES:

@@ -49,8 +49,10 @@ def to_markdown(rep):
     L += ["", "| Source | Status |", "|---|---|"]
     for s in rep["sources"]:
         L.append("| %s | %s |" % (s["id"], s["status"] + (": " + s["reason"] if s["reason"] else "")))
-    if any(s["status"] != "ok" for s in rep["sources"]):
+    if any(s["status"] not in ("ok", "manual") for s in rep["sources"]):
         L += ["", "A source that did not fully run (partial, skipped or error) proves nothing about what it missed: that is not a clean result."]
+    if any(s["status"] == "manual" for s in rep["sources"]):
+        L += ["", "A source marked manual only prepared links for you to open. Nothing was checked for you."]
     L += ["", "## Findings", ""]
     if not rep["findings"]:
         L.append("None.")

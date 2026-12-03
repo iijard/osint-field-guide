@@ -434,7 +434,7 @@ def test_hibp_404_with_a_web_page_is_not_a_clean_result():
 
     assert hibp.run(EMAIL, Page(), OPTS).status == "error"
     assert ids(hibp.run(EMAIL, Fake({HIBP_URL: 404}), OPTS)) == {"hibp.none"}  # empty body, as HIBP sends
-    assert ids(hibp.run(EMAIL, Fake({HIBP_URL: (404, {"statusCode": 404})}), OPTS)) == {"hibp.none"}
+    assert hibp.run(EMAIL, Fake({HIBP_URL: (404, {"statusCode": 404})}), OPTS).status == "error"  # a JSON error is not that answer
 
 
 def test_html_links_only_to_the_hibp_credit():
