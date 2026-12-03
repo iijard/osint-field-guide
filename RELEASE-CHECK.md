@@ -15,7 +15,7 @@ Kept per release. Copy of the run record from the Pre-Launch Review sheet. A tic
 
 | # | Gate | Result | Evidence / note |
 |---|------|--------|-----------------|
-| 1 | Tests pass from a clean checkout | Partial | 369 passed, 2 skipped on Windows, Python 3.12, 2026-12-03. Cross-platform CI (ubuntu 3.9, Windows, macOS) runs on each PR and has not yet run for slices 5 to 7. |
+| 1 | Tests pass from a clean checkout | Pass, with one gap | 369 passed, 2 skipped on Windows, Python 3.12, 2026-12-03. CI (ubuntu 3.9, Windows 3.12, macOS 3.12 and `validate`) was green on PRs #8, #9 and #10 before each merged. #11 was still running when this was written. Not run on a real Mac by hand yet. |
 | 2 | Dependencies audited | Pass | `pip-audit` on `requirements.txt` and `requirements-dev.txt`: no known vulnerabilities, 2026-12-03. Runtime dependencies use lower bounds, not exact pins. |
 | 3 | Secrets scan is clean | Partial | Pattern search of the last 200 commits found only a test pattern in `osintguide/selfaudit/redact.py`. A dedicated scanner (gitleaks, trufflehog) was not available: not run. |
 | 4 | Code scan (SAST) is clean | Not run | Semgrep and CodeQL were not available in this session. |
@@ -36,15 +36,15 @@ Kept per release. Copy of the run record from the Pre-Launch Review sheet. A tic
 | Item | Result | Note |
 |---|---|---|
 | Code signing and notarization | Not done, accepted | Apps are unsigned. SmartScreen and Gatekeeper warnings are documented. |
-| Published checksums | Built, not yet exercised | The release workflow writes `SHA256SUMS`. |
-| Packaged build runs | Partial | Windows `.exe` built locally and its self-test passed. macOS builds exist only in the workflow, which has not run. |
+| Published checksums | Partly exercised | Each build job wrote and uploaded its `.sha256` file on PR #10. The step that combines them into `SHA256SUMS` and creates the draft release only runs on a `v*` tag and has not run. |
+| Packaged build runs | Pass in CI, not by hand | Windows `.exe` built locally and its self-test passed. On PR #10 the workflow built Windows x64, macOS Apple Silicon (`macos-15`) and macOS Intel (`macos-15-intel`), and each build's self-test passed. Opening the app on a real Mac (Gatekeeper prompt, window layout) has not been checked. |
 | Clean-VM install | Not run | |
 | Antivirus false-positive check | Not run | Do not upload builds to VirusTotal; uploads are public. |
 | Fuzzing | Not run | |
 
 ## Before tagging v0.5.0
 
-1. Open the PRs for slices 4 to 7 and get CI green, including the Docker, pipx, Action-refusal and desktop jobs, which have never run.
+1. Get CI green on PR #11. PRs #8, #9 and #10 are merged with green CI, which includes the Docker, pipx, Action-refusal and desktop-build jobs.
 2. Confirm on the first real run: Have I Been Pwned "nothing found" is an empty 404, and the GitHub env-file search link opens correctly.
 3. Run `desktop.yml` by hand and test one download on a real Mac.
 4. Run a secrets scanner and a code scanner. Record the result here.
