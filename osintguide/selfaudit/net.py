@@ -27,7 +27,9 @@ ALLOWED_HTTP_HOSTS = frozenset({"crt.sh", "api.certspotter.com", "data.iana.org"
                                 "haveibeenpwned.com", "api.gravatar.com", "api.github.com"})
 _HOST = re.compile(r"^[a-z0-9-]+(\.[a-z0-9-]+)+$")
 HTTP_TIMEOUT = 15
-DNS_LIFETIME = 5
+DNS_LIFETIME = 10   # total time for one lookup, across all of the system's configured resolvers
+DNS_TRY_TIMEOUT = 2  # time to wait for each configured resolver before trying the next
+DNS_GIVE_UP_AFTER = 3  # consecutive lookups that timed out everywhere: stop waiting for the rest of this run
 MAX_BODY = 5_000_000
 USER_AGENT = "osint-guide-self-audit/%s (+https://github.com/iijarrett/osint-field-guide)" % __version__
 
@@ -60,6 +62,7 @@ class Transport:
         self.log: List[str] = []
         self._resolver = resolver
         self._admitted = set()
+        self._dns_timeouts = 0
 
     def admit_host(self, host: str) -> None:
         """Allow HTTPS to one more host for this run only. Used for the registry server that the IANA
@@ -75,7 +78,7 @@ class Transport:
             import dns.resolver
 
             r = dns.resolver.Resolver()
-            r.timeout = DNS_LIFETIME
+            r.timeout = DNS_TRY_TIMEOUT
             r.lifetime = DNS_LIFETIME
             self._resolver = r
         return self._resolver
@@ -85,17 +88,36 @@ class Transport:
         import dns.exception
         import dns.resolver
 
+        if self._dns_timeouts >= DNS_GIVE_UP_AFTER:
+            return DnsAnswer("error", reason="timeout (no configured resolver answered earlier in this run)")
+        resolver = self._get_resolver()
         try:
-            ans = self._get_resolver().resolve(name, rdtype, raise_on_no_answer=True)
+            ans = resolver.resolve(name, rdtype, raise_on_no_answer=True)
         except dns.resolver.NXDOMAIN:
+            self._dns_timeouts = 0
             return DnsAnswer("nxdomain")
         except dns.resolver.NoAnswer:
+            self._dns_timeouts = 0
             return DnsAnswer("nodata")
         except dns.exception.Timeout:
+            self._dns_timeouts += 1
             return DnsAnswer("error", reason="timeout")
         except Exception as e:  # servfail, no nameservers, malformed
             return DnsAnswer("error", reason=type(e).__name__)
+        self._dns_timeouts = 0
+        self._prefer(resolver, getattr(ans, "nameserver", None))
         return DnsAnswer("ok", [r.to_text() for r in ans])
+
+    @staticmethod
+    def _prefer(resolver, server):
+        """Laptops often list resolvers from networks they have left. Once one has answered, ask it first.
+        Only servers already on the system's list are ever used."""
+        try:
+            ns = list(resolver.nameservers)
+            if server in ns and ns[0] != server:
+                resolver.nameservers = [server] + [n for n in ns if n != server]
+        except Exception:  # an older or unusual resolver object: keep the order
+            pass
 
     def http_get(self, url: str, headers: Optional[dict] = None) -> HttpAnswer:
         u = urlparse(url)

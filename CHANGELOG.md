@@ -16,6 +16,7 @@ routine review-date updates are not.
   voids that confirmation if the details change, keeps API keys in memory for one run only, and always writes redacted
   reports. The apps are unsigned; the release workflow builds them, self-tests each build, publishes SHA-256 sums and only
   ever creates a draft release. New docs page: `docs/SELF-AUDIT.md`.
+- Fixed DNS lookups failing on machines whose resolver list contains servers from networks they have left (common with VPNs): each configured resolver now gets 2 seconds inside a 10 second total, the resolver that answers is asked first afterwards, and the run stops waiting after three lookups in a row time out everywhere. Only resolvers already on the system's list are used.
 - The guide commands still never run anything; the README now says that `self-audit` is the one exception.
 - Started `osint-guide self-audit`, the first command that makes network requests. This slice adds organization mode
   with DNS and mail-record checks only (`self-audit org <domain>`). Without `--run` it prints what it would contact and
