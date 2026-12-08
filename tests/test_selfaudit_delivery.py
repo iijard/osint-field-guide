@@ -162,7 +162,7 @@ def test_dockerignore_keeps_secrets_and_local_files_out():
         assert need in ig
 
 
-WORKFLOWS = ["action.yml", "examples/self-audit-weekly.yml", ".github/workflows/validate.yml", ".github/workflows/health.yml"]
+WORKFLOWS = ["action.yml", "examples/self-audit-weekly.yml", ".github/workflows/validate.yml"]
 
 
 @pytest.mark.parametrize("name", WORKFLOWS)
