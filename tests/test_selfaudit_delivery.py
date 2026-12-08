@@ -262,3 +262,85 @@ def test_action_uses_a_fresh_report_directory_and_gates_publication_on_it():
 def test_dockerignore_excludes_nested_secrets():
     ig = read(".dockerignore").split()
     assert "**/.env" in ig and "**/*.pem" in ig
+
+
+# ---- DNS with stale resolvers (found on a real machine) ---------------------
+
+import dns.exception
+import dns.resolver
+
+from osintguide.selfaudit import net
+
+
+class StubAnswer(list):
+    def __init__(self, items, nameserver):
+        super().__init__(items)
+        self.nameserver = nameserver
+
+
+class StubRecord:
+    def __init__(self, text):
+        self.text = text
+
+    def to_text(self):
+        return self.text
+
+
+class StubResolver:
+    """Three stale servers that never answer, then one good one. Like a laptop that has left other networks."""
+
+    def __init__(self, dead_everywhere=False):
+        self.nameservers = ["10.0.0.1", "10.0.0.2", "10.0.0.3", "9.9.9.9"]
+        self.dead_everywhere = dead_everywhere
+        self.calls = 0
+
+    def resolve(self, name, rdtype, raise_on_no_answer=True):
+        self.calls += 1
+        if self.dead_everywhere:
+            raise dns.exception.Timeout()
+        return StubAnswer([StubRecord("ns1.example.net.")], self.nameservers[-1] if self.nameservers[0] == "10.0.0.1" else self.nameservers[0])
+
+
+def test_per_server_timeout_is_shorter_than_the_total_so_one_dead_server_cannot_use_it_up():
+    assert net.DNS_TRY_TIMEOUT < net.DNS_LIFETIME
+    r = net.Transport()._get_resolver()
+    assert r.timeout == net.DNS_TRY_TIMEOUT and r.lifetime == net.DNS_LIFETIME
+    assert r.timeout * 3 <= r.lifetime  # three dead servers still leave time for a live one
+
+
+def test_the_server_that_answered_is_asked_first_next_time():
+    stub = StubResolver()
+    t = net.Transport(resolver=stub)
+    assert t.dns("example.com", "NS").status == "ok"
+    assert stub.nameservers[0] == "9.9.9.9" and set(stub.nameservers) == {"10.0.0.1", "10.0.0.2", "10.0.0.3", "9.9.9.9"}
+
+
+def test_it_never_adds_a_resolver_that_is_not_on_the_system_list():
+    class Rogue(StubResolver):
+        def resolve(self, *a, **k):
+            return StubAnswer([StubRecord("x")], "8.8.8.8")  # not configured on this machine
+
+    stub = Rogue()
+    before = list(stub.nameservers)
+    net.Transport(resolver=stub).dns("example.com", "NS")
+    assert stub.nameservers == before
+
+
+def test_it_stops_waiting_after_repeated_total_timeouts():
+    stub = StubResolver(dead_everywhere=True)
+    t = net.Transport(resolver=stub)
+    results = [t.dns("example.com", "NS") for _ in range(6)]
+    assert all(r.status == "error" and "timeout" in r.reason for r in results)
+    assert stub.calls == net.DNS_GIVE_UP_AFTER  # the rest returned at once
+
+
+def test_a_good_answer_resets_the_give_up_counter():
+    class Flaky(StubResolver):
+        def resolve(self, *a, **k):
+            self.calls += 1
+            if self.calls in (1, 2):
+                raise dns.exception.Timeout()
+            return StubAnswer([StubRecord("ok")], "9.9.9.9")
+
+    t = net.Transport(resolver=Flaky())
+    assert [t.dns("example.com", "NS").status for _ in range(5)] == ["error", "error", "ok", "ok", "ok"]
